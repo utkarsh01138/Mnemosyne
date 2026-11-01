@@ -35,7 +35,7 @@ def parse_args():
         "-p", "--port",
         type=int,
         default=None,
-        help="Port to listen on (default: 8000 or $PORT env var)"
+        help="Port to listen on (default: 8050 or $PORT env var)"
     )
     parser.add_argument(
         "-H", "--host",
@@ -56,9 +56,9 @@ if __name__ == "__main__":
 
     args = parse_args()
 
-    # Determine desired port priority: CLI flag > positional arg > $PORT env var > default 8000
+    # Determine desired port priority: CLI flag > positional arg > $PORT env var > default 8050
     env_port = os.getenv("PORT")
-    desired_port = args.port or args.port_positional or (int(env_port) if env_port and env_port.isdigit() else 8000)
+    desired_port = args.port or args.port_positional or (int(env_port) if env_port and env_port.isdigit() else 8050)
 
     selected_port = desired_port
     if is_port_in_use(desired_port):
