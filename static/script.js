@@ -506,8 +506,11 @@
     }
   }
 
+  let lastGitError = '';
+
   function updateGitStatusUI(data) {
     const status = data.status || 'idle';
+    lastGitError = data.last_error || '';
     gitStatusPill.className = `status-pill status-git status-git-${status}`;
 
     if (status === 'syncing') {
@@ -520,8 +523,8 @@
       gitStatusText.textContent = 'Git Pending (5s)';
       gitStatusPill.title = 'Waiting for typing idle debounce before committing';
     } else if (status === 'error') {
-      gitStatusText.textContent = 'Git Sync Failed';
-      gitStatusPill.title = data.last_error || 'Push error';
+      gitStatusText.textContent = 'Git Sync Failed (Click to retry)';
+      gitStatusPill.title = lastGitError ? `Error: ${lastGitError} (Click to retry)` : 'Click to retry Git push';
     } else {
       gitStatusText.textContent = 'Git Idle';
       gitStatusPill.title = 'No pending unpushed changes';
@@ -664,6 +667,25 @@
     // Heatmap Buttons
     btnRefreshHeatmap.addEventListener('click', refreshHeatmapImage);
     btnScrollBottom.addEventListener('click', scrollHeatmapToBottom);
+
+    // Git Status Pill Click to Retry
+    gitStatusPill.addEventListener('click', async () => {
+      if (gitStatusPill.classList.contains('status-git-error')) {
+        const retry = confirm(
+          `Git Auto-Push encountered an issue:\n\n${lastGitError || 'Unknown push error'}\n\nWould you like to retry pushing now?`
+        );
+        if (retry) {
+          gitStatusText.textContent = 'Retrying Push...';
+          try {
+            const res = await fetch('/api/git/sync', { method: 'POST' });
+            const data = await res.json();
+            updateGitStatusUI(data);
+          } catch (e) {
+            console.error('Git sync retry error:', e);
+          }
+        }
+      }
+    });
 
     // Analytics Modal
     btnOpenAnalytics.addEventListener('click', () => {

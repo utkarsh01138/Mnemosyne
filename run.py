@@ -48,6 +48,11 @@ def parse_args():
         action="store_true",
         help="Do not auto-increment port if already in use"
     )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="Enable auto-reload on Python code edits (dev mode)"
+    )
     return parser.parse_args()
 
 if __name__ == "__main__":
@@ -77,4 +82,18 @@ if __name__ == "__main__":
     print(f"  LAN/Tailscale: http://<HAL-IP>:{selected_port}")
     print("=" * 64)
 
-    uvicorn.run("app:app", host=args.host, port=selected_port, reload=True)
+    if args.reload:
+        uvicorn.run(
+            "app:app",
+            host=args.host,
+            port=selected_port,
+            reload=True,
+            reload_excludes=["*.csv", "*.png", "*.tmp", "*.tmp.png", "*.log"]
+        )
+    else:
+        uvicorn.run(
+            "app:app",
+            host=args.host,
+            port=selected_port,
+            reload=False
+        )
