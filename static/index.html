@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mnemosyne v2 | Personal Time Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Top App Bar / Navigation -->
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="brand-logo">M</div>
+      <div class="brand-text">
+        <h1>Mnemosyne <span class="version-tag">v2</span></h1>
+        <p class="subtitle">Longitudinal Behavior Memory Engine</p>
+      </div>
+    </div>
+
+    <!-- Date Navigation -->
+    <div class="date-navigator">
+      <button id="btn-prev-day" class="nav-btn" title="Previous Day">
+        <span class="icon">◀</span> Yesterday
+      </button>
+      <div class="date-picker-wrap">
+        <input type="date" id="date-input" aria-label="Selected Date">
+        <span id="date-weekday-label" class="weekday-label">Monday</span>
+      </div>
+      <button id="btn-today" class="nav-btn today-btn" title="Jump to Today">
+        Today
+      </button>
+      <button id="btn-next-day" class="nav-btn" title="Next Day">
+        Next Day <span class="icon">▶</span>
+      </button>
+    </div>
+
+    <!-- System Status Badges & Tools -->
+    <div class="header-actions">
+      <!-- Mobile Select Mode Toggle -->
+      <button id="btn-toggle-select-mode" class="tool-btn mobile-only-tool" title="Toggle Select Mode for mobile multi-block selection">
+        <span class="toggle-indicator"></span>
+        <span class="btn-label">Select Mode</span>
+      </button>
+
+      <!-- Analytics Button -->
+      <button id="btn-open-analytics" class="tool-btn" title="Search & Analytics">
+        <span class="icon">🔍</span>
+        <span class="btn-label">Analytics</span>
+      </button>
+
+      <!-- Save Status Pill -->
+      <div id="save-status-pill" class="status-pill status-saved" title="Auto-save status">
+        <span class="status-dot"></span>
+        <span id="save-status-text">Saved</span>
+      </div>
+
+      <!-- Git Status Pill -->
+      <div id="git-status-pill" class="status-pill status-git" title="Background Git auto-push status">
+        <span class="git-icon">⎇</span>
+        <span id="git-status-text">Git Idle</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Floating Batch Selection Action Bar -->
+  <div id="batch-action-bar" class="batch-bar hidden">
+    <div class="batch-bar-content">
+      <div class="batch-info">
+        <span id="batch-count">0</span> blocks selected
+        <span id="batch-range-label" class="batch-range"></span>
+      </div>
+      <div class="batch-input-wrap">
+        <input type="text" id="batch-entry-input" placeholder="Type entry once with #tags (e.g. ISI Prep #math)..." autocomplete="off">
+        <button id="btn-batch-apply" class="batch-btn apply-btn">Apply to Selection</button>
+        <button id="btn-batch-cancel" class="batch-btn cancel-btn">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Split Layout -->
+  <main class="app-layout">
+    <!-- Left Column: 48-Block Timeline -->
+    <section class="timeline-column" id="timeline-container">
+      <div class="column-header">
+        <div class="col-title-wrap">
+          <h2>Timeline</h2>
+          <span class="blocks-summary" id="timeline-summary">48 Blocks · 24.0 Hours</span>
+        </div>
+        <div class="timeline-hint">
+          <span class="desktop-hint">Click & drag across rows to batch-edit</span>
+          <span class="mobile-hint">Use "Select Mode" to batch-edit blocks</span>
+        </div>
+      </div>
+
+      <!-- Vertical Blocks List -->
+      <div class="blocks-list" id="blocks-list">
+        <!-- Rendered dynamically by script.js -->
+        <div class="loading-placeholder">Loading 48 time blocks...</div>
+      </div>
+    </section>
+
+    <!-- Right Column: Seaborn Heatmap & Visualization -->
+    <section class="heatmap-column">
+      <div class="column-header heatmap-header">
+        <div class="col-title-wrap">
+          <h2>Longitudinal Heatmap</h2>
+          <span class="heatmap-meta" id="heatmap-meta-label">Seaborn 48×340 Matrix</span>
+        </div>
+        <div class="heatmap-actions">
+          <button id="btn-refresh-heatmap" class="tool-btn small-btn" title="Refresh Heatmap Image">
+            <span class="icon">↻</span> Refresh
+          </button>
+          <button id="btn-scroll-bottom" class="tool-btn small-btn" title="Scroll Heatmap to Latest Date">
+            ↓ Latest
+          </button>
+        </div>
+      </div>
+
+      <!-- Categories Color Legend -->
+      <div class="categories-legend" id="categories-legend">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Heatmap Scrollable Viewer -->
+      <div class="heatmap-viewport" id="heatmap-viewport">
+        <div class="heatmap-wrapper" id="heatmap-wrapper">
+          <img id="heatmap-image" src="/api/heatmap" alt="Mnemosyne Longitudinal Heatmap" loading="lazy">
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Analytics / Search Modal Drawer -->
+  <div id="analytics-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>Query & Analytics Engine</h3>
+          <p>Filter longitudinal records by tag, category, or date range</p>
+        </div>
+        <button id="btn-close-analytics" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <form id="analytics-form" class="analytics-filters">
+          <div class="filter-group">
+            <label for="filter-tag">Tag</label>
+            <input type="text" id="filter-tag" placeholder="e.g. cs, math, odyssey">
+          </div>
+          <div class="filter-group">
+            <label for="filter-category">Category</label>
+            <select id="filter-category">
+              <option value="">All Categories</option>
+              <!-- Filled dynamically -->
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-start-date">From</label>
+            <input type="date" id="filter-start-date">
+          </div>
+          <div class="filter-group">
+            <label for="filter-end-date">To</label>
+            <input type="date" id="filter-end-date">
+          </div>
+          <div class="filter-group full-width">
+            <label for="filter-query">Text Search</label>
+            <input type="text" id="filter-query" placeholder="Search keywords in entry text...">
+          </div>
+          <div class="filter-actions full-width">
+            <button type="submit" class="batch-btn apply-btn">Run Search</button>
+            <button type="button" id="btn-reset-analytics" class="batch-btn cancel-btn">Reset</button>
+          </div>
+        </form>
+
+        <!-- Analytics Stats Cards -->
+        <div class="analytics-stats">
+          <div class="stat-card">
+            <span class="stat-value" id="stat-total-hours">0.0</span>
+            <span class="stat-label">Total Hours</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-total-blocks">0</span>
+            <span class="stat-label">Matching Blocks</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-unique-days">0</span>
+            <span class="stat-label">Active Days</span>
+          </div>
+        </div>
+
+        <!-- Analytics Results List -->
+        <div class="analytics-results" id="analytics-results">
+          <div class="empty-results-msg">Run a search to see matched historical entries</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/script.js"></script>
+</body>
+</html>
