@@ -1,0 +1,111 @@
+"""
+Test suite for Project Mnemosyne v2 API and Data Engine
+"""
+
+import os
+import sys
+import unittest
+from fastapi.testclient import TestClient
+
+# Ensure current dir is in sys.path
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE_DIR)
+
+from app import app, data_engine, parse_entry, TAG_TO_CATEGORY, CATEGORY_INFO
+
+client = TestClient(app)
+
+class TestMnemosyne(unittest.TestCase):
+    def test_parse_entry_cases(self):
+        # Case 1: single tag
+        code, tags = parse_entry("Learning C++ #cs")
+        self.assertEqual(code, 1)
+        self.assertEqual(tags, "cs")
+
+        # Case 2: multiple tags
+        code, tags = parse_entry("Coding and lunch with friends #cs #lunch #social")
+        self.assertEqual(code, 1)
+        self.assertEqual(tags, "cs;lunch;social")
+
+        # Case 3: case insensitivity
+        code, tags = parse_entry("Sleeping in #Asleep")
+        self.assertEqual(code, 0)
+        self.assertEqual(tags, "asleep")
+
+        # Case 4: no hashtag (plain text)
+        code, tags = parse_entry("Sleeping without tag")
+        self.assertEqual(code, -1)
+        self.assertEqual(tags, "")
+
+        # Case 5: unknown tag
+        code, tags = parse_entry("Exploring unknown #random123")
+        self.assertEqual(code, -1)
+        self.assertEqual(tags, "random123")
+
+    def test_get_categories(self):
+        res = client.get("/api/categories")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("categories", data)
+        # Check all 10 categories + unmatched are present (-1 to 9)
+        for i in range(-1, 10):
+            self.assertIn(str(i), data["categories"])
+
+    def test_get_blocks_migrated_day(self):
+        res = client.get("/api/blocks?date=2026-01-25")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["date"], "2026-01-25")
+        self.assertEqual(len(data["blocks"]), 48)
+        
+        # Block 0 on Jan 25 was #asleep
+        block0 = data["blocks"][0]
+        self.assertEqual(block0["block_index"], 0)
+        self.assertEqual(block0["primary_category_code"], 0)
+        self.assertEqual(block0["entry"], "#asleep")
+
+    def test_upsert_blocks(self):
+        test_date = "2026-11-02"
+        payload = {
+            "date": test_date,
+            "updates": [
+                {"block_index": 10, "entry": "Building Mnemosyne v2 #mnemosyne #projects"},
+                {"block_index": 11, "entry": "Writing unit tests #cs"}
+            ]
+        }
+        res = client.post("/api/blocks", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["updated_count"], 2)
+
+        # Verify blocks are returned correctly
+        blocks = data["blocks"]
+        self.assertEqual(blocks[0]["primary_category_code"], 3)  # projects
+        self.assertEqual(blocks[0]["all_tags"], ["mnemosyne", "projects"])
+        self.assertEqual(blocks[1]["primary_category_code"], 1)  # study
+        self.assertEqual(blocks[1]["all_tags"], ["cs"])
+
+        # Fetch day again to confirm persistence
+        get_res = client.get(f"/api/blocks?date={test_date}")
+        self.assertEqual(get_res.status_code, 200)
+        day_data = get_res.json()
+        self.assertEqual(day_data["blocks"][10]["entry"], "Building Mnemosyne v2 #mnemosyne #projects")
+        self.assertEqual(day_data["blocks"][11]["entry"], "Writing unit tests #cs")
+
+    def test_analytics_search(self):
+        res = client.get("/analytics/search?tag=cs")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertGreater(data["total_blocks"], 0)
+        self.assertGreater(data["total_hours"], 0)
+        self.assertIsInstance(data["results"], list)
+
+    def test_heatmap_endpoint(self):
+        res = client.get("/api/heatmap")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers["content-type"], "image/png")
+        self.assertGreater(len(res.content), 1000)
+
+if __name__ == "__main__":
+    unittest.main()
