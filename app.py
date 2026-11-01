@@ -113,7 +113,10 @@ class DataEngine:
 
     def load(self):
         if os.path.exists(self.csv_path):
-            self.df = pd.read_csv(self.csv_path, dtype={"date": str, "block_index": int, "primary_category_code": int})
+            self.df = pd.read_csv(self.csv_path)
+            self.df = self.df.dropna(subset=["date", "block_index"])
+            self.df["block_index"] = self.df["block_index"].astype(int)
+            self.df["primary_category_code"] = self.df["primary_category_code"].fillna(-1).astype(int)
             self.df["entry"] = self.df["entry"].fillna("")
             self.df["all_tags_array"] = self.df["all_tags_array"].fillna("")
         else:
@@ -255,58 +258,72 @@ class GitAutoSaver:
     async def _execute_git_sync(self):
         async with self._lock:
             self.status = "syncing"
-            try:
-                # Run git add time_logs.csv
-                proc_add = await asyncio.create_subprocess_exec(
-                    "git", "add", "time_logs.csv",
+            success, err_msg = await asyncio.to_thread(self._sync_git_worker)
+            if success:
+                self.status = "synced"
+                self.last_sync_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                self.last_error = None
+            else:
+                self.status = "error"
+                self.last_error = err_msg or "Git sync error"
+
+    def _sync_git_worker(self) -> Tuple[bool, Optional[str]]:
+        """Synchronous Git sync execution run inside background thread pool."""
+        try:
+            # 1. Stage time_logs.csv
+            r_add = subprocess.run(
+                ["git", "add", "time_logs.csv"],
+                cwd=self.repo_dir,
+                capture_output=True,
+                text=True
+            )
+            if r_add.returncode != 0:
+                return False, f"Git add error: {r_add.stderr.strip() or r_add.stdout.strip()}"
+
+            # 2. Check for staged changes
+            r_diff = subprocess.run(
+                ["git", "diff", "--cached", "--quiet"],
+                cwd=self.repo_dir
+            )
+            if r_diff.returncode == 0:
+                # Nothing new to commit, check if local commits exist that need push
+                r_status = subprocess.run(
+                    ["git", "status", "-sb"],
                     cwd=self.repo_dir,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
+                    capture_output=True,
+                    text=True
                 )
-                await proc_add.communicate()
+                if "ahead" not in r_status.stdout:
+                    return True, None
 
-                # Check if there is anything staged to commit
-                proc_diff = await asyncio.create_subprocess_exec(
-                    "git", "diff", "--cached", "--quiet",
-                    cwd=self.repo_dir
-                )
-                diff_code = await proc_diff.wait()
-                if diff_code == 0:
-                    self.status = "synced"
-                    self.last_sync_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    return
-
-                # Commit
+            else:
+                # 3. Commit staged changes
                 timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 commit_msg = f"Auto-save: {timestamp}"
-                proc_commit = await asyncio.create_subprocess_exec(
-                    "git", "commit", "-m", commit_msg,
+                r_commit = subprocess.run(
+                    ["git", "commit", "-m", commit_msg],
                     cwd=self.repo_dir,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
+                    capture_output=True,
+                    text=True
                 )
-                await proc_commit.communicate()
+                if r_commit.returncode != 0:
+                    return False, f"Git commit error: {r_commit.stderr.strip() or r_commit.stdout.strip()}"
 
-                # Push
-                proc_push = await asyncio.create_subprocess_exec(
-                    "git", "push", "origin", "main",
-                    cwd=self.repo_dir,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
-                )
-                stdout, stderr = await proc_push.communicate()
-                if proc_push.returncode != 0:
-                    err_msg = stderr.decode(errors="replace").strip()
-                    self.status = "error"
-                    self.last_error = f"Push error: {err_msg}"
-                else:
-                    self.status = "synced"
-                    self.last_sync_time = timestamp
-                    self.last_error = None
+            # 4. Push to remote origin main
+            r_push = subprocess.run(
+                ["git", "push", "origin", "main"],
+                cwd=self.repo_dir,
+                capture_output=True,
+                text=True
+            )
+            if r_push.returncode != 0:
+                err_text = r_push.stderr.strip() or r_push.stdout.strip()
+                return False, f"Git push error: {err_text}"
 
-            except Exception as e:
-                self.status = "error"
-                self.last_error = str(e)
+            return True, None
+
+        except Exception as e:
+            return False, f"Sync exception: {str(e)}"
 
 
 # --- Debounced Seaborn Heatmap Generator ---
@@ -512,6 +529,15 @@ def get_heatmap_status():
 
 @app.get("/api/git/status")
 def get_git_status():
+    return {
+        "status": git_saver.status,
+        "last_sync_time": git_saver.last_sync_time,
+        "last_error": git_saver.last_error
+    }
+
+@app.post("/api/git/sync")
+async def trigger_git_sync():
+    await git_saver._execute_git_sync()
     return {
         "status": git_saver.status,
         "last_sync_time": git_saver.last_sync_time,
