@@ -122,3 +122,4 @@ if __name__ == "__main__":
     print(f"Migrating {input_file} -> {output_file}...")
     total = migrate_csv(input_file, output_file)
     print(f"Migration complete: {total} records written.")
+
