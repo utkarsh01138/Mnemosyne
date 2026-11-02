@@ -1,6 +1,8 @@
 import asyncio
+import collections
 import csv
 import datetime
+import io
 import os
 import re
 import subprocess
@@ -12,7 +14,7 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -230,6 +232,204 @@ class DataEngine:
             "results": records
         }
 
+    def get_week_matrix(self, date_str: str) -> dict:
+        try:
+            dt = datetime.date.fromisoformat(date_str)
+        except Exception:
+            dt = datetime.date.today()
+        monday = dt - datetime.timedelta(days=dt.weekday())
+        days_data = []
+        for i in range(7):
+            d_dt = monday + datetime.timedelta(days=i)
+            d_str = d_dt.isoformat()
+            blocks = self.get_blocks_for_date(d_str)
+            filled_count = len([b for b in blocks if b["entry"] and b["entry"].strip()])
+            days_data.append({
+                "date": d_str,
+                "weekday": d_dt.strftime("%A"),
+                "weekday_short": d_dt.strftime("%a"),
+                "is_target": (d_str == date_str),
+                "is_today": (d_str == datetime.date.today().isoformat()),
+                "total_hours": filled_count * 0.5,
+                "blocks": blocks
+            })
+        return {
+            "week_start": monday.isoformat(),
+            "week_end": (monday + datetime.timedelta(days=6)).isoformat(),
+            "target_date": date_str,
+            "days": days_data
+        }
+
+    def get_last_week_comparison(self, date_str: str) -> dict:
+        try:
+            dt = datetime.date.fromisoformat(date_str)
+        except Exception:
+            dt = datetime.date.today()
+        last_week_dt = dt - datetime.timedelta(days=7)
+        two_weeks_ago_dt = dt - datetime.timedelta(days=14)
+
+        today_blocks = self.get_blocks_for_date(dt.isoformat())
+        last_week_blocks = self.get_blocks_for_date(last_week_dt.isoformat())
+        two_weeks_blocks = self.get_blocks_for_date(two_weeks_ago_dt.isoformat())
+
+        return {
+            "target_date": dt.isoformat(),
+            "target_weekday": dt.strftime("%A"),
+            "last_week_date": last_week_dt.isoformat(),
+            "two_weeks_ago_date": two_weeks_ago_dt.isoformat(),
+            "today_blocks": today_blocks,
+            "last_week_blocks": last_week_blocks,
+            "two_weeks_blocks": two_weeks_blocks
+        }
+
+    def get_suggestions(self, date_str: Optional[str] = None, block_index: Optional[int] = None, q: Optional[str] = None) -> dict:
+        clean_q = (q or "").strip().lower()
+        if clean_q.startswith("#"):
+            clean_q = clean_q[1:]
+
+        # 1. Matching tags with counts and categories
+        all_tags_series = self.df["all_tags_array"].dropna().astype(str)
+        tag_list = []
+        for s in all_tags_series:
+            if s:
+                tag_list.extend(s.split(";"))
+        tag_counts = collections.Counter(tag_list)
+
+        matching_tags = []
+        for tag, count in tag_counts.most_common():
+            if not clean_q or clean_q in tag:
+                cat_code = TAG_TO_CATEGORY.get(tag, -1)
+                cat_info = CATEGORY_INFO.get(cat_code, CATEGORY_INFO[-1])
+                matching_tags.append({
+                    "tag": tag,
+                    "count": count,
+                    "category_code": cat_code,
+                    "category_name": cat_info["name"],
+                    "color": cat_info["color"]
+                })
+            if len(matching_tags) >= 25:
+                break
+
+        # 2. Context-aware historical suggestion for this exact time block (e.g. last Monday at 10:00 AM)
+        recurrence_suggestions = []
+        last_week_entry = None
+
+        if date_str and block_index is not None and 0 <= block_index < 48:
+            try:
+                curr_dt = datetime.date.fromisoformat(date_str)
+                # Last week at this time:
+                lw_dt = curr_dt - datetime.timedelta(days=7)
+                lw_match = self.df[(self.df["date"] == lw_dt.isoformat()) & (self.df["block_index"] == block_index)]
+                if not lw_match.empty and str(lw_match.iloc[0]["entry"]).strip():
+                    lw_entry = str(lw_match.iloc[0]["entry"]).strip()
+                    code, tags = parse_entry(lw_entry)
+                    cat_info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
+                    last_week_entry = {
+                        "date": lw_dt.isoformat(),
+                        "time_label": STANDARD_TIME_LABELS[block_index],
+                        "entry": lw_entry,
+                        "category_code": code,
+                        "category_name": cat_info["name"],
+                        "color": cat_info["color"],
+                        "label": f"Same time last {lw_dt.strftime('%a')}"
+                    }
+
+                # Historical frequent entries on the same weekday at this block_index:
+                weekday_num = curr_dt.weekday()
+                all_dates = self.df["date"].unique()
+                matching_weekday_dates = [
+                    d for d in all_dates if (datetime.date.fromisoformat(d).weekday() == weekday_num and d < date_str)
+                ]
+                if matching_weekday_dates:
+                    weekday_df = self.df[(self.df["date"].isin(matching_weekday_dates)) & (self.df["block_index"] == block_index)]
+                    valid_entries = weekday_df[weekday_df["entry"].str.strip() != ""]["entry"].tolist()
+                    entry_counts = collections.Counter(valid_entries)
+                    for ent, cnt in entry_counts.most_common(5):
+                        if last_week_entry and ent == last_week_entry["entry"]:
+                            continue
+                        code, tags = parse_entry(ent)
+                        cat_info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
+                        recurrence_suggestions.append({
+                            "entry": ent,
+                            "count": cnt,
+                            "category_code": code,
+                            "category_name": cat_info["name"],
+                            "color": cat_info["color"],
+                            "label": f"Frequent on {curr_dt.strftime('%a')}s ({cnt}x)"
+                        })
+            except Exception:
+                pass
+
+        return {
+            "query": clean_q,
+            "matching_tags": matching_tags,
+            "last_week_entry": last_week_entry,
+            "recurrence_suggestions": recurrence_suggestions
+        }
+
+    def get_stats(self, date_str: str, range_type: str = "week") -> dict:
+        try:
+            dt = datetime.date.fromisoformat(date_str)
+        except Exception:
+            dt = datetime.date.today()
+
+        if range_type == "day":
+            sub_df = self.df[self.df["date"] == dt.isoformat()]
+            title = f"Day Summary · {dt.strftime('%b %d, %Y (%A)')}"
+        elif range_type == "month":
+            start_dt = dt - datetime.timedelta(days=29)
+            sub_df = self.df[(self.df["date"] >= start_dt.isoformat()) & (self.df["date"] <= dt.isoformat())]
+            title = f"30-Day Summary · {start_dt.strftime('%b %d')} - {dt.strftime('%b %d, %Y')}"
+        else:  # week
+            monday = dt - datetime.timedelta(days=dt.weekday())
+            sunday = monday + datetime.timedelta(days=6)
+            sub_df = self.df[(self.df["date"] >= monday.isoformat()) & (self.df["date"] <= sunday.isoformat())]
+            title = f"Week Summary · {monday.strftime('%b %d')} - {sunday.strftime('%b %d, %Y')}"
+
+        total_tracked_blocks = len(sub_df[sub_df["entry"].str.strip() != ""])
+        total_tracked_hours = total_tracked_blocks * 0.5
+        total_period_hours = len(sub_df) * 0.5
+
+        cat_counts = sub_df[sub_df["entry"].str.strip() != ""]["primary_category_code"].value_counts().to_dict()
+        category_breakdown = []
+        for code, info in sorted(CATEGORY_INFO.items(), key=lambda x: x[0]):
+            count = cat_counts.get(code, 0)
+            hours = count * 0.5
+            pct = (hours / max(0.1, total_tracked_hours)) * 100 if total_tracked_hours > 0 else 0
+            category_breakdown.append({
+                "code": code,
+                "name": info["name"],
+                "color": info["color"],
+                "hours": round(hours, 1),
+                "blocks": count,
+                "percentage": round(pct, 1)
+            })
+
+        tag_list = []
+        for tags_str in sub_df["all_tags_array"].dropna():
+            if tags_str:
+                tag_list.extend(tags_str.split(";"))
+        tag_counts = collections.Counter(tag_list)
+        top_tags = []
+        for t, cnt in tag_counts.most_common(12):
+            cat_code = TAG_TO_CATEGORY.get(t, -1)
+            top_tags.append({
+                "tag": t,
+                "count": cnt,
+                "hours": round(cnt * 0.5, 1),
+                "color": CATEGORY_INFO.get(cat_code, CATEGORY_INFO[-1])["color"]
+            })
+
+        return {
+            "range": range_type,
+            "title": title,
+            "total_tracked_hours": round(total_tracked_hours, 1),
+            "total_period_hours": round(total_period_hours, 1),
+            "tracking_percentage": round((total_tracked_hours / max(0.1, total_period_hours)) * 100, 1) if total_period_hours > 0 else 0,
+            "category_breakdown": category_breakdown,
+            "top_tags": top_tags
+        }
+
 
 # --- Debounced Background Git Auto-Save Worker ---
 class GitAutoSaver:
@@ -431,6 +631,148 @@ class HeatmapGenerator:
         plt.close(fig)
         os.replace(temp_img_path, self.output_path)
 
+    def generate_scoped_heatmap_bytes(
+        self,
+        range_type: str = "30d",
+        highlight_category: Optional[int] = None,
+        reference_date: Optional[str] = None
+    ) -> bytes:
+        df = self.data_engine.df.copy()
+        if df.empty:
+            return b""
+
+        all_dates = sorted(df["date"].unique())
+        if not all_dates:
+            return b""
+
+        ref_date = reference_date if (reference_date and reference_date in all_dates) else all_dates[-1]
+
+        # Filter dates based on range_type
+        if range_type == "7d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 6)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+            df = df[df["date"].isin(selected_dates)]
+            line_width = 1.2
+            fig_h = max(3.5, len(selected_dates) * 0.55)
+        elif range_type == "14d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 13)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+            df = df[df["date"].isin(selected_dates)]
+            line_width = 0.8
+            fig_h = max(5.0, len(selected_dates) * 0.4)
+        elif range_type == "30d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 29)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+            df = df[df["date"].isin(selected_dates)]
+            line_width = 0.5
+            fig_h = max(7.0, len(selected_dates) * 0.28)
+        elif range_type == "90d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 89)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+            df = df[df["date"].isin(selected_dates)]
+            line_width = 0.1
+            fig_h = max(10.0, len(selected_dates) * 0.18)
+        else:  # "all"
+            selected_dates = all_dates
+            line_width = 0.0
+            fig_h = max(10.0, min(80.0, len(all_dates) * 0.12))
+
+        pivot_df = df.pivot(index="date", columns="block_index", values="primary_category_code")
+        for i in range(48):
+            if i not in pivot_df.columns:
+                pivot_df[i] = -1
+        pivot_df = pivot_df[sorted(pivot_df.columns)].sort_index()
+
+        mnemosyne_palette = {
+            -1: "#ff0000",
+             0: "#1a237e",
+             1: "#e65100",
+             2: "#fbc02d",
+             3: "#4a148c",
+             4: "#1b5e20",
+             5: "#e91e63",
+             6: "#03a9f4",
+             7: "#795548",
+             8: "#009688",
+             9: "#9e9e9e"
+        }
+
+        # If category isolation is enabled, dim others to dark slate
+        palette_to_use = {}
+        for k, v in mnemosyne_palette.items():
+            if highlight_category is not None:
+                if k == highlight_category:
+                    palette_to_use[k] = v
+                else:
+                    palette_to_use[k] = "#1e2030"
+            else:
+                palette_to_use[k] = v
+
+        sorted_keys = sorted(palette_to_use.keys())
+        cmap = mcolors.ListedColormap([palette_to_use[k] for k in sorted_keys])
+        bounds = [k - 0.5 for k in sorted_keys] + [sorted_keys[-1] + 0.5]
+        norm = mcolors.BoundaryNorm(bounds, cmap.N)
+
+        fig, ax = plt.subplots(figsize=(16, fig_h), facecolor="#1a1b26")
+        ax.set_facecolor("#1a1b26")
+
+        sns.heatmap(
+            pivot_df,
+            cmap=cmap,
+            norm=norm,
+            cbar=False,
+            ax=ax,
+            linewidths=line_width,
+            linecolor="#1a1b26",
+            rasterized=(line_width == 0.0)
+        )
+
+        ax.tick_params(colors="#c0caf5", labelsize=8, left=True, bottom=True)
+        title_suffix = f" · {range_type.upper()}"
+        if highlight_category is not None:
+            cat_name = CATEGORY_INFO.get(highlight_category, {}).get("name", f"Category {highlight_category}")
+            title_suffix += f" (Highlighting: {cat_name})"
+        ax.set_title(f"Mnemosyne Heatmap{title_suffix}", color="#c0caf5", fontsize=14, pad=12, weight="bold")
+        ax.set_xlabel("Time Block (30-min)", color="#a9b1d6", fontsize=10, labelpad=8)
+        ax.set_ylabel("Date", color="#a9b1d6", fontsize=10, labelpad=8)
+
+        # X-axis ticks every 2 hours
+        x_ticks = list(range(0, 48, 4))
+        x_labels = [f"{i//2:02d}:00" for i in x_ticks]
+        ax.set_xticks([x + 0.5 for x in x_ticks])
+        ax.set_xticklabels(x_labels, rotation=0, color="#a9b1d6")
+
+        # Y-axis ticks
+        num_dates = len(pivot_df)
+        if num_dates <= 35:
+            y_ticks = list(range(num_dates))
+            y_labels = []
+            for d in pivot_df.index:
+                try:
+                    dt = datetime.date.fromisoformat(d)
+                    y_labels.append(f"{d} {dt.strftime('%a')}")
+                except Exception:
+                    y_labels.append(d)
+            ax.set_yticks([y + 0.5 for y in y_ticks])
+            ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=8)
+        else:
+            y_step = max(1, num_dates // 35)
+            y_ticks = list(range(0, num_dates, y_step))
+            y_labels = [pivot_df.index[i] for i in y_ticks]
+            ax.set_yticks([y + 0.5 for y in y_ticks])
+            ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=8)
+
+        plt.tight_layout()
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=110, facecolor=fig.get_facecolor(), edgecolor="none")
+        plt.close(fig)
+        buf.seek(0)
+        return buf.getvalue()
+
 
 from contextlib import asynccontextmanager
 
@@ -504,10 +846,54 @@ async def upsert_blocks(payload: BatchUpdateRequest):
         "blocks": updated
     }
 
+@app.get("/api/week")
+def get_week(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    return data_engine.get_week_matrix(date)
+
+@app.get("/api/last-week")
+def get_last_week(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    return data_engine.get_last_week_comparison(date)
+
+@app.get("/api/suggestions")
+def get_suggestions(
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    block_index: Optional[int] = Query(None, ge=0, le=47),
+    q: Optional[str] = Query(None)
+):
+    return data_engine.get_suggestions(date_str=date, block_index=block_index, q=q)
+
+@app.get("/api/stats")
+def get_stats(
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    range: str = Query("week", pattern=r"^(day|week|month)$")
+):
+    return data_engine.get_stats(date_str=date, range_type=range)
+
 @app.get("/api/heatmap")
-def get_heatmap():
+def get_heatmap(
+    range: str = Query("all", pattern=r"^(7d|14d|30d|90d|all)$"),
+    category: Optional[int] = Query(None),
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+):
+    # If dynamic range or category isolation is requested:
+    if range != "all" or category is not None:
+        png_bytes = heatmap_gen.generate_scoped_heatmap_bytes(
+            range_type=range,
+            highlight_category=category,
+            reference_date=date
+        )
+        if png_bytes:
+            return Response(
+                content=png_bytes,
+                media_type="image/png",
+                headers={
+                    "Cache-Control": "no-cache, must-revalidate",
+                    "X-Heatmap-Scoped": "true"
+                }
+            )
+
+    # Default full year view
     if not os.path.exists(HEATMAP_PATH):
-        # Generate synchronously if missing
         heatmap_gen._generate_png()
     if os.path.exists(HEATMAP_PATH):
         return FileResponse(
