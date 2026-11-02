@@ -1,7 +1,7 @@
 /**
  * Project Mnemosyne v2 - Frontend Controller
- * High-speed batch-logging, click-and-drag selection, mobile select mode,
- * instant onblur auto-save, and debounced heatmap synchronization.
+ * Multi-pane workspace (Weekly Grid, Scoped Heatmap, Last Week Recurrence, Breakdown),
+ * Smart Autocomplete, desktop drag-selection, mobile select mode, and instant auto-save.
  */
 
 (function () {
@@ -22,7 +22,7 @@
     '9': { name: 'Miscellaneous', color: '#9e9e9e' }
   };
 
-  // --- State ---
+  // --- Global State ---
   let currentDate = '';
   let dayBlocks = [];
   let categoryInfo = { ...MNEMOSYNE_PALETTE };
@@ -31,8 +31,27 @@
   let dragStartIndex = null;
   let isSelectModeActive = false;
   let originalValues = new Map(); // block_index -> entry
+
+  // Workspace Panes State
+  let activePaneId = 'pane-weekly';
+  let weeklyTargetDate = '';
+  let weeklyData = null;
+  let heatmapRange = '30d';
+  let heatmapCategoryFilter = null;
+  let activeStatRange = 'week';
+
+  // Autocomplete State
+  let activeInputEl = null;
+  let activeInputIndex = null;
+  let activeInputDate = null;
+  let acItems = [];
+  let selectedAcIndex = -1;
+  let acDebounceTimer = null;
+
+  // Background Timers
   let heatmapRefreshTimer = null;
   let gitStatusPollInterval = null;
+  let lastGitError = '';
 
   // --- DOM Elements ---
   const dateInput = document.getElementById('date-input');
@@ -42,6 +61,7 @@
   const btnToday = document.getElementById('btn-today');
   const btnToggleSelectMode = document.getElementById('btn-toggle-select-mode');
   const btnOpenAnalytics = document.getElementById('btn-open-analytics');
+  const btnQuickFillLastWeek = document.getElementById('btn-quick-fill-lastweek');
   const saveStatusPill = document.getElementById('save-status-pill');
   const saveStatusText = document.getElementById('save-status-text');
   const gitStatusPill = document.getElementById('git-status-pill');
@@ -57,12 +77,47 @@
   const btnBatchApply = document.getElementById('btn-batch-apply');
   const btnBatchCancel = document.getElementById('btn-batch-cancel');
 
-  const categoriesLegend = document.getElementById('categories-legend');
+  const autocompleteDropdown = document.getElementById('autocomplete-dropdown');
+
+  // Workspace Elements
+  const wsTabs = document.querySelectorAll('.ws-tab');
+  const wsPanes = document.querySelectorAll('.workspace-pane');
+
+  // Weekly Grid Elements
+  const btnPrevWeek = document.getElementById('btn-prev-week');
+  const btnNextWeek = document.getElementById('btn-next-week');
+  const btnCurrentWeek = document.getElementById('btn-current-week');
+  const btnRefreshWeek = document.getElementById('btn-refresh-week');
+  const weeklyRangeLabel = document.getElementById('weekly-range-label');
+  const weeklyTableHeaderRow = document.getElementById('weekly-table-header-row');
+  const weeklyTableBody = document.getElementById('weekly-table-body');
+
+  // Heatmap Elements
   const heatmapImage = document.getElementById('heatmap-image');
   const heatmapViewport = document.getElementById('heatmap-viewport');
   const btnRefreshHeatmap = document.getElementById('btn-refresh-heatmap');
-  const btnScrollBottom = document.getElementById('btn-scroll-bottom');
+  const btnClearCategoryFilter = document.getElementById('btn-clear-category-filter');
+  const categoriesLegend = document.getElementById('categories-legend');
+  const scopeBtns = document.querySelectorAll('.scope-btn');
 
+  // Last Week Elements
+  const lwTodayName = document.getElementById('lw-today-name');
+  const lwPastName = document.getElementById('lw-past-name');
+  const lwHeadToday = document.getElementById('lw-head-today');
+  const lwHeadPast = document.getElementById('lw-head-past');
+  const btnCopyEntireDay = document.getElementById('btn-copy-entire-day');
+  const lastweekRowsContainer = document.getElementById('lastweek-rows-container');
+
+  // Stats Breakdown Elements
+  const statRangeBtns = document.querySelectorAll('.stat-range-btn');
+  const statsTitleLabel = document.getElementById('stats-title-label');
+  const statTotalTracked = document.getElementById('stat-total-tracked');
+  const statTrackingRate = document.getElementById('stat-tracking-rate');
+  const statTopCat = document.getElementById('stat-top-cat');
+  const categoryBarsList = document.getElementById('category-bars-list');
+  const topTagsCloud = document.getElementById('top-tags-cloud');
+
+  // Analytics Search Modal Elements
   const analyticsModal = document.getElementById('analytics-modal');
   const btnCloseAnalytics = document.getElementById('btn-close-analytics');
   const analyticsForm = document.getElementById('analytics-form');
@@ -72,12 +127,12 @@
   const filterEndDate = document.getElementById('filter-end-date');
   const filterQuery = document.getElementById('filter-query');
   const btnResetAnalytics = document.getElementById('btn-reset-analytics');
-  const statTotalHours = document.getElementById('stat-total-hours');
-  const statTotalBlocks = document.getElementById('stat-total-blocks');
-  const statUniqueDays = document.getElementById('stat-unique-days');
+  const statSearchHours = document.getElementById('stat-search-hours');
+  const statSearchBlocks = document.getElementById('stat-search-blocks');
+  const statSearchDays = document.getElementById('stat-search-days');
   const analyticsResults = document.getElementById('analytics-results');
 
-  // --- Helper Functions ---
+  // --- Helper Date & UI Utilities ---
   function getLocalDateString(d = new Date()) {
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -102,7 +157,13 @@
     }
   }
 
-  // --- Data Fetching ---
+  function escapeHtml(str) {
+    return str.replace(/[&<>'"]/g, 
+      tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
+    );
+  }
+
+  // --- Categories & Metadata ---
   async function loadCategories() {
     try {
       const res = await fetch('/api/categories');
@@ -126,16 +187,24 @@
       const info = categoryInfo[code] || MNEMOSYNE_PALETTE[code];
       const item = document.createElement('div');
       item.className = 'legend-item';
+      if (heatmapCategoryFilter === code) {
+        item.classList.add('isolated-active');
+      }
       item.innerHTML = `
         <span class="legend-swatch" style="background-color: ${info.color}"></span>
         <span>${info.name}</span>
       `;
+      item.title = `Click to isolate ${info.name} on heatmap`;
+      item.addEventListener('click', () => {
+        toggleCategoryIsolation(code);
+      });
       categoriesLegend.appendChild(item);
     });
   }
 
   function populateCategoryDropdown() {
     const sortedKeys = Object.keys(categoryInfo).map(Number).sort((a, b) => a - b);
+    filterCategory.innerHTML = '<option value="">All Categories</option>';
     sortedKeys.forEach(code => {
       const info = categoryInfo[code] || MNEMOSYNE_PALETTE[code];
       const opt = document.createElement('option');
@@ -145,11 +214,13 @@
     });
   }
 
+  // --- Daily Timeline Loading & Rendering ---
   async function loadBlocksForDate(dateStr) {
     currentDate = dateStr;
     dateInput.value = dateStr;
     weekdayLabel.textContent = getWeekdayName(dateStr);
     clearSelection();
+    hideAutocomplete();
 
     blocksList.innerHTML = '<div class="loading-placeholder">Loading 48 time blocks...</div>';
 
@@ -158,14 +229,17 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       dayBlocks = data.blocks || [];
-      renderBlocks();
+      renderDailyTimeline();
+
+      // Refresh whichever pane is currently visible
+      refreshActivePane();
     } catch (err) {
       console.error('Error loading blocks:', err);
       blocksList.innerHTML = `<div class="loading-placeholder" style="color: var(--accent-red)">Failed to load blocks for ${dateStr}</div>`;
     }
   }
 
-  function renderBlocks() {
+  function renderDailyTimeline() {
     blocksList.innerHTML = '';
     originalValues.clear();
 
@@ -212,6 +286,9 @@
       input.placeholder = 'Type activity or #tag...';
       input.autocomplete = 'off';
 
+      // Attach autocomplete listeners
+      bindAutocompleteToInput(input, idx, currentDate);
+
       // Extracted tag chips
       const tagsWrap = document.createElement('div');
       tagsWrap.className = 'block-tags-wrap';
@@ -226,7 +303,7 @@
       row.appendChild(catIndicator);
       row.appendChild(inputWrap);
 
-      // Event Listeners for Input
+      // Listeners for Input Navigation & Auto-save
       input.addEventListener('focus', () => {
         if (!isSelectModeActive && selectedIndices.size <= 1) {
           clearSelection();
@@ -234,14 +311,16 @@
       });
 
       input.addEventListener('blur', () => {
-        handleBlockBlur(idx, input.value);
+        // Delay blur slightly so autocomplete clicks register
+        setTimeout(() => {
+          handleBlockBlur(idx, input.value);
+        }, 150);
       });
 
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           input.blur();
-          // Focus next block
           const nextInput = document.getElementById(`block-input-${idx + 1}`);
           if (nextInput) nextInput.focus();
         } else if (e.key === 'ArrowDown' && (e.altKey || e.ctrlKey)) {
@@ -257,7 +336,6 @@
 
       // Desktop Click & Drag Selection Listeners on Row
       row.addEventListener('mousedown', (e) => {
-        // If clicking inside input directly while not in select mode, allow normal typing
         if (e.target === input && !isSelectModeActive && selectedIndices.size <= 1) {
           return;
         }
@@ -268,7 +346,6 @@
           return;
         }
 
-        // Desktop mouse drag initiation
         isDragging = true;
         dragStartIndex = idx;
         selectedIndices.clear();
@@ -288,7 +365,7 @@
         }
       });
 
-      // Mobile Touch Handling in Select Mode
+      // Mobile Touch Handling
       row.addEventListener('touchstart', (e) => {
         if (isSelectModeActive) {
           e.preventDefault();
@@ -318,7 +395,7 @@
     const oldVal = originalValues.get(idx) || '';
 
     if (trimmed === oldVal.trim()) {
-      return; // No change
+      return;
     }
 
     setSaveStatus('saving');
@@ -326,9 +403,7 @@
     try {
       const payload = {
         date: currentDate,
-        updates: [
-          { block_index: idx, entry: trimmed }
-        ]
+        updates: [{ block_index: idx, entry: trimmed }]
       };
 
       const res = await fetch('/api/blocks', {
@@ -358,12 +433,16 @@
           renderTagChips(tagsEl, updated.all_tags || []);
         }
 
-        // Update summary count
         let filledCount = dayBlocks.filter(b => b.entry && b.entry.trim()).length;
         timelineSummary.textContent = `${filledCount}/48 Tracked · ${(filledCount * 0.5).toFixed(1)}h logged`;
 
         setSaveStatus('saved');
         scheduleHeatmapRefresh();
+
+        // Also update weekly grid if visible
+        if (activePaneId === 'pane-weekly') {
+          updateWeeklyGridCell(currentDate, idx, updated);
+        }
       }
     } catch (err) {
       console.error('Auto-save failed:', err);
@@ -459,6 +538,10 @@
         if (tagsEl) {
           renderTagChips(tagsEl, b.all_tags || []);
         }
+
+        if (activePaneId === 'pane-weekly') {
+          updateWeeklyGridCell(currentDate, idx, b);
+        }
       });
 
       let filledCount = dayBlocks.filter(b => b.entry && b.entry.trim()).length;
@@ -473,23 +556,630 @@
     }
   }
 
-  // --- Heatmap Refresh & Scroll ---
+  // --- Smart Autocomplete System ---
+  function bindAutocompleteToInput(inputEl, blockIdx, targetDate) {
+    inputEl.addEventListener('input', () => {
+      activeInputEl = inputEl;
+      activeInputIndex = blockIdx;
+      activeInputDate = targetDate;
+      triggerAutocomplete();
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (autocompleteDropdown.classList.contains('hidden')) {
+        return;
+      }
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        navigateAutocomplete(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        navigateAutocomplete(-1);
+      } else if (e.key === 'Tab' || e.key === 'Enter') {
+        if (selectedAcIndex >= 0 && selectedAcIndex < acItems.length) {
+          e.preventDefault();
+          selectAutocompleteItem(acItems[selectedAcIndex]);
+        }
+      } else if (e.key === 'Escape') {
+        hideAutocomplete();
+      }
+    });
+
+    inputEl.addEventListener('focus', () => {
+      activeInputEl = inputEl;
+      activeInputIndex = blockIdx;
+      activeInputDate = targetDate;
+      if (inputEl.value.trim().length > 0) {
+        triggerAutocomplete();
+      }
+    });
+  }
+
+  function triggerAutocomplete() {
+    if (acDebounceTimer) clearTimeout(acDebounceTimer);
+    acDebounceTimer = setTimeout(async () => {
+      if (!activeInputEl) return;
+      const val = activeInputEl.value;
+
+      // Extract current word or tag
+      const cursor = activeInputEl.selectionStart || val.length;
+      const textBefore = val.slice(0, cursor);
+      const match = textBefore.match(/#?([a-zA-Z0-9_&]*)$/);
+      const query = match ? match[1] : '';
+
+      try {
+        const url = `/api/suggestions?date=${encodeURIComponent(activeInputDate || currentDate)}&block_index=${activeInputIndex !== null ? activeInputIndex : ''}&q=${encodeURIComponent(query)}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        renderAutocomplete(data, query);
+      } catch (err) {
+        console.warn('Autocomplete fetch failed:', err);
+      }
+    }, 120);
+  }
+
+  function renderAutocomplete(data, query) {
+    if (!activeInputEl) return;
+
+    acItems = [];
+    autocompleteDropdown.innerHTML = '';
+
+    const hasLastWeek = !!data.last_week_entry;
+    const hasRecurrence = data.recurrence_suggestions && data.recurrence_suggestions.length > 0;
+    const hasTags = data.matching_tags && data.matching_tags.length > 0;
+
+    if (!hasLastWeek && !hasRecurrence && !hasTags) {
+      hideAutocomplete();
+      return;
+    }
+
+    // 1. Same time last week (7d prior)
+    if (hasLastWeek) {
+      const secHeader = document.createElement('div');
+      secHeader.className = 'ac-section-header';
+      secHeader.textContent = `💡 ${data.last_week_entry.label}`;
+      autocompleteDropdown.appendChild(secHeader);
+
+      const item = data.last_week_entry;
+      item._type = 'full_entry';
+      acItems.push(item);
+
+      const itemEl = createAcItemElement(item, acItems.length - 1);
+      autocompleteDropdown.appendChild(itemEl);
+    }
+
+    // 2. Frequent on this weekday
+    if (hasRecurrence) {
+      const secHeader = document.createElement('div');
+      secHeader.className = 'ac-section-header';
+      secHeader.textContent = '🔄 Recurring Routine';
+      autocompleteDropdown.appendChild(secHeader);
+
+      data.recurrence_suggestions.forEach(item => {
+        item._type = 'full_entry';
+        acItems.push(item);
+        const itemEl = createAcItemElement(item, acItems.length - 1);
+        autocompleteDropdown.appendChild(itemEl);
+      });
+    }
+
+    // 3. Matching Hashtags
+    if (hasTags) {
+      const secHeader = document.createElement('div');
+      secHeader.className = 'ac-section-header';
+      secHeader.textContent = '🏷️ Matching Tags';
+      autocompleteDropdown.appendChild(secHeader);
+
+      data.matching_tags.slice(0, 10).forEach(tagItem => {
+        tagItem._type = 'tag';
+        acItems.push(tagItem);
+        const itemEl = createAcItemElement(tagItem, acItems.length - 1);
+        autocompleteDropdown.appendChild(itemEl);
+      });
+    }
+
+    // Position dropdown under active input
+    const rect = activeInputEl.getBoundingClientRect();
+    autocompleteDropdown.style.left = `${rect.left + window.scrollX}px`;
+    autocompleteDropdown.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    autocompleteDropdown.style.minWidth = `${Math.max(260, rect.width)}px`;
+    autocompleteDropdown.classList.remove('hidden');
+
+    selectedAcIndex = 0;
+    highlightAcItem(selectedAcIndex);
+  }
+
+  function createAcItemElement(item, index) {
+    const el = document.createElement('div');
+    el.className = 'ac-item';
+    el.dataset.index = index;
+
+    if (item._type === 'full_entry') {
+      el.innerHTML = `
+        <span class="ac-recurrence-entry">${escapeHtml(item.entry)}</span>
+        <div class="ac-meta">
+          <span class="ac-badge" style="background-color: ${item.color}">${item.category_name}</span>
+          <span class="ac-hint">[Tab]</span>
+        </div>
+      `;
+    } else {
+      el.innerHTML = `
+        <span class="ac-tag-name">#${item.tag}</span>
+        <div class="ac-meta">
+          <span class="ac-badge" style="background-color: ${item.color}">${item.category_name}</span>
+          <span class="ac-hint">${item.count}x</span>
+        </div>
+      `;
+    }
+
+    el.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      selectAutocompleteItem(item);
+    });
+
+    return el;
+  }
+
+  function navigateAutocomplete(dir) {
+    if (acItems.length === 0) return;
+    selectedAcIndex = (selectedAcIndex + dir + acItems.length) % acItems.length;
+    highlightAcItem(selectedAcIndex);
+  }
+
+  function highlightAcItem(index) {
+    const els = autocompleteDropdown.querySelectorAll('.ac-item');
+    els.forEach((el, idx) => {
+      if (idx === index) {
+        el.classList.add('selected');
+        el.scrollIntoView({ block: 'nearest' });
+      } else {
+        el.classList.remove('selected');
+      }
+    });
+  }
+
+  function selectAutocompleteItem(item) {
+    if (!activeInputEl) return;
+
+    if (item._type === 'full_entry') {
+      activeInputEl.value = item.entry;
+    } else {
+      const cur = activeInputEl.value;
+      const cursor = activeInputEl.selectionStart || cur.length;
+      const textBefore = cur.slice(0, cursor);
+      const textAfter = cur.slice(cursor);
+      const replaced = textBefore.replace(/#?([a-zA-Z0-9_&]*)$/, `#${item.tag} `);
+      activeInputEl.value = replaced + textAfter;
+      activeInputEl.focus();
+      activeInputEl.setSelectionRange(replaced.length, replaced.length);
+    }
+
+    hideAutocomplete();
+  }
+
+  function hideAutocomplete() {
+    autocompleteDropdown.classList.add('hidden');
+    acItems = [];
+    selectedAcIndex = -1;
+  }
+
+  // --- Workspace Tabs & Panes Routing ---
+  function initWorkspaceTabs() {
+    wsTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const paneId = tab.dataset.pane;
+        switchWorkspacePane(paneId);
+      });
+    });
+  }
+
+  function switchWorkspacePane(paneId) {
+    activePaneId = paneId;
+    wsTabs.forEach(t => t.classList.toggle('active', t.dataset.pane === paneId));
+    wsPanes.forEach(p => p.classList.toggle('active', p.id === paneId));
+    refreshActivePane();
+  }
+
+  function refreshActivePane() {
+    if (activePaneId === 'pane-weekly') {
+      loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+    } else if (activePaneId === 'pane-heatmap') {
+      updateHeatmapImage();
+    } else if (activePaneId === 'pane-lastweek') {
+      loadLastWeekComparison(currentDate);
+    } else if (activePaneId === 'pane-stats') {
+      loadStatsBreakdown(currentDate, activeStatRange);
+    }
+  }
+
+  // ==========================================================================
+  // Pane 1: Weekly Spreadsheet Matrix Grid (The Google Sheets Experience)
+  // ==========================================================================
+  async function loadWeeklySpreadsheet(dateStr) {
+    weeklyTargetDate = dateStr;
+    try {
+      const res = await fetch(`/api/week?date=${encodeURIComponent(dateStr)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      weeklyData = await res.json();
+      renderWeeklySpreadsheet();
+    } catch (err) {
+      console.error('Failed to load weekly grid:', err);
+    }
+  }
+
+  function renderWeeklySpreadsheet() {
+    if (!weeklyData || !weeklyData.days) return;
+
+    weeklyRangeLabel.textContent = `Week: ${weeklyData.week_start} → ${weeklyData.week_end}`;
+
+    // 1. Build Header Row
+    weeklyTableHeaderRow.innerHTML = '<th class="time-col-header">Time Block</th>';
+    weeklyData.days.forEach(day => {
+      const th = document.createElement('th');
+      th.className = 'weekly-day-header';
+      if (day.is_target) th.classList.add('target-day');
+
+      th.innerHTML = `
+        <span class="day-header-title">${day.weekday_short}</span>
+        <span class="day-header-date">${day.date.slice(5)}</span>
+        <span class="day-header-hours">${day.total_hours.toFixed(1)}h</span>
+      `;
+      th.title = `Click to switch Daily Timeline to ${day.date}`;
+      th.addEventListener('click', () => {
+        loadBlocksForDate(day.date);
+      });
+      weeklyTableHeaderRow.appendChild(th);
+    });
+
+    // 2. Build 48 Rows
+    weeklyTableBody.innerHTML = '';
+    for (let blockIdx = 0; blockIdx < 48; blockIdx++) {
+      const tr = document.createElement('tr');
+
+      // Time Column
+      const timeTd = document.createElement('td');
+      timeTd.className = 'time-cell';
+      const timeLabel = weeklyData.days[0].blocks[blockIdx].time_label;
+      timeTd.textContent = timeLabel;
+      tr.appendChild(timeTd);
+
+      // 7 Day Cells
+      weeklyData.days.forEach(day => {
+        const block = day.blocks[blockIdx];
+        const td = document.createElement('td');
+        const cell = document.createElement('div');
+        cell.className = 'weekly-cell';
+        cell.id = `weekly-cell-${day.date}-${blockIdx}`;
+
+        const cat = categoryInfo[block.primary_category_code] || MNEMOSYNE_PALETTE[block.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+        if (block.entry && block.entry.trim()) {
+          cell.classList.add('filled');
+          cell.style.borderLeft = `3px solid ${cat.color}`;
+        }
+
+        const content = document.createElement('div');
+        content.className = 'weekly-cell-content';
+
+        const dot = document.createElement('span');
+        dot.className = 'weekly-cat-dot';
+        dot.style.backgroundColor = cat.color;
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'weekly-input';
+        input.value = block.entry || '';
+        input.placeholder = '—';
+        input.title = `${day.weekday} ${block.time_label}: ${block.entry || 'Empty'}`;
+
+        // Bind autocomplete to weekly cell inputs as well!
+        bindAutocompleteToInput(input, blockIdx, day.date);
+
+        input.addEventListener('blur', () => {
+          handleWeeklyCellBlur(day.date, blockIdx, input.value);
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            input.blur();
+          }
+        });
+
+        content.appendChild(dot);
+        content.appendChild(input);
+        cell.appendChild(content);
+        td.appendChild(cell);
+        tr.appendChild(td);
+      });
+
+      weeklyTableBody.appendChild(tr);
+    }
+  }
+
+  async function handleWeeklyCellBlur(dateStr, blockIdx, newValue) {
+    const trimmed = newValue.trim();
+    setSaveStatus('saving');
+
+    try {
+      const payload = {
+        date: dateStr,
+        updates: [{ block_index: blockIdx, entry: trimmed }]
+      };
+
+      const res = await fetch('/api/blocks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.blocks && data.blocks.length > 0) {
+        const updated = data.blocks[0];
+        updateWeeklyGridCell(dateStr, blockIdx, updated);
+        setSaveStatus('saved');
+        scheduleHeatmapRefresh();
+
+        // If updated day is the currently viewed date on the left timeline, update left block
+        if (dateStr === currentDate) {
+          dayBlocks[blockIdx] = updated;
+          originalValues.set(blockIdx, updated.entry);
+          const leftInput = document.getElementById(`block-input-${blockIdx}`);
+          if (leftInput) leftInput.value = updated.entry;
+          const leftCat = document.getElementById(`block-cat-${blockIdx}`);
+          const cat = categoryInfo[updated.primary_category_code] || MNEMOSYNE_PALETTE[updated.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+          if (leftCat) leftCat.style.backgroundColor = cat.color;
+          const leftTags = document.getElementById(`block-tags-${blockIdx}`);
+          if (leftTags) renderTagChips(leftTags, updated.all_tags || []);
+        }
+      }
+    } catch (err) {
+      console.error('Weekly cell save failed:', err);
+      setSaveStatus('error', 'Save Failed');
+    }
+  }
+
+  function updateWeeklyGridCell(dateStr, blockIdx, updatedBlock) {
+    const cell = document.getElementById(`weekly-cell-${dateStr}-${blockIdx}`);
+    if (!cell) return;
+
+    const cat = categoryInfo[updatedBlock.primary_category_code] || MNEMOSYNE_PALETTE[updatedBlock.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+    const dot = cell.querySelector('.weekly-cat-dot');
+    const input = cell.querySelector('.weekly-input');
+
+    if (dot) dot.style.backgroundColor = cat.color;
+    if (input) input.value = updatedBlock.entry || '';
+
+    if (updatedBlock.entry && updatedBlock.entry.trim()) {
+      cell.classList.add('filled');
+      cell.style.borderLeft = `3px solid ${cat.color}`;
+    } else {
+      cell.classList.remove('filled');
+      cell.style.borderLeft = 'none';
+    }
+  }
+
+  // ==========================================================================
+  // Pane 2: Scoped Heatmap (With Range Selectors & Category Isolation)
+  // ==========================================================================
+  function updateHeatmapImage() {
+    let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&t=${Date.now()}`;
+    if (heatmapCategoryFilter !== null) {
+      url += `&category=${heatmapCategoryFilter}`;
+    }
+    heatmapImage.src = url;
+  }
+
   function scheduleHeatmapRefresh() {
     if (heatmapRefreshTimer) clearTimeout(heatmapRefreshTimer);
     heatmapRefreshTimer = setTimeout(() => {
-      refreshHeatmapImage();
+      updateHeatmapImage();
     }, 2200);
   }
 
-  function refreshHeatmapImage() {
-    const cacheBuster = Date.now();
-    heatmapImage.src = `/api/heatmap?t=${cacheBuster}`;
+  function toggleCategoryIsolation(catCode) {
+    if (heatmapCategoryFilter === catCode) {
+      heatmapCategoryFilter = null;
+      btnClearCategoryFilter.classList.add('hidden');
+    } else {
+      heatmapCategoryFilter = catCode;
+      btnClearCategoryFilter.classList.remove('hidden');
+    }
+    renderLegend();
+    updateHeatmapImage();
   }
 
-  function scrollHeatmapToBottom() {
-    heatmapViewport.scrollTo({
-      top: heatmapViewport.scrollHeight,
-      behavior: 'smooth'
+  // ==========================================================================
+  // Pane 3: Last Week Recurrence Inspector (Compare & 1-Click Copy)
+  // ==========================================================================
+  async function loadLastWeekComparison(dateStr) {
+    try {
+      const res = await fetch(`/api/last-week?date=${encodeURIComponent(dateStr)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderLastWeekComparison(data);
+    } catch (err) {
+      console.error('Failed to load last week comparison:', err);
+    }
+  }
+
+  function renderLastWeekComparison(data) {
+    lwTodayName.textContent = `${data.target_weekday} (${data.target_date})`;
+    lwPastName.textContent = `${data.target_weekday} (${data.last_week_date})`;
+    lwHeadToday.textContent = data.target_date;
+    lwHeadPast.textContent = data.last_week_date;
+
+    lastweekRowsContainer.innerHTML = '';
+
+    for (let idx = 0; idx < 48; idx++) {
+      const todayBlock = data.today_blocks[idx];
+      const pastBlock = data.last_week_blocks[idx];
+
+      const row = document.createElement('div');
+      row.className = 'lastweek-row';
+
+      const catPast = categoryInfo[pastBlock.primary_category_code] || MNEMOSYNE_PALETTE[pastBlock.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+      const catToday = categoryInfo[todayBlock.primary_category_code] || MNEMOSYNE_PALETTE[todayBlock.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+
+      row.innerHTML = `
+        <span class="lw-time">${todayBlock.time_label}</span>
+        <div class="lw-entry-box">
+          <span class="cat-dot" style="background-color: ${catToday.color}"></span>
+          <span class="lw-text">${escapeHtml(todayBlock.entry || '—')}</span>
+        </div>
+        <div class="lw-entry-box lw-past-box">
+          <span class="cat-dot" style="background-color: ${catPast.color}"></span>
+          <span class="lw-text">${escapeHtml(pastBlock.entry || '—')}</span>
+        </div>
+        <button class="lw-copy-btn" title="Copy last week's activity into today">⎘ Copy</button>
+      `;
+
+      const copyBtn = row.querySelector('.lw-copy-btn');
+      if (!pastBlock.entry || !pastBlock.entry.trim()) {
+        copyBtn.disabled = true;
+        copyBtn.style.opacity = '0.3';
+      } else {
+        copyBtn.addEventListener('click', async () => {
+          await copyPastEntryIntoToday(idx, pastBlock.entry);
+        });
+      }
+
+      lastweekRowsContainer.appendChild(row);
+    }
+  }
+
+  async function copyPastEntryIntoToday(idx, entryText) {
+    setSaveStatus('saving');
+    try {
+      const payload = {
+        date: currentDate,
+        updates: [{ block_index: idx, entry: entryText }]
+      };
+      const res = await fetch('/api/blocks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.blocks && data.blocks[0]) {
+        const updated = data.blocks[0];
+        dayBlocks[idx] = updated;
+        originalValues.set(idx, updated.entry);
+
+        const leftInput = document.getElementById(`block-input-${idx}`);
+        if (leftInput) leftInput.value = updated.entry;
+        const leftCat = document.getElementById(`block-cat-${idx}`);
+        const cat = categoryInfo[updated.primary_category_code] || MNEMOSYNE_PALETTE[updated.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+        if (leftCat) leftCat.style.backgroundColor = cat.color;
+
+        setSaveStatus('saved', 'Copied from Last Week');
+        scheduleHeatmapRefresh();
+        loadLastWeekComparison(currentDate);
+      }
+    } catch (e) {
+      console.error('Error copying block:', e);
+      setSaveStatus('error', 'Copy Failed');
+    }
+  }
+
+  async function copyEntireDayFromLastWeek() {
+    const confirmCopy = confirm(
+      `Copy all entries from 7 days ago into Today (${currentDate})?\n\nThis will populate your recurring schedule for today.`
+    );
+    if (!confirmCopy) return;
+
+    setSaveStatus('saving', 'Auto-filling day...');
+    try {
+      const res = await fetch(`/api/last-week?date=${encodeURIComponent(currentDate)}`);
+      const data = await res.json();
+
+      const updates = [];
+      data.last_week_blocks.forEach((b, idx) => {
+        if (b.entry && b.entry.trim()) {
+          updates.push({ block_index: idx, entry: b.entry });
+        }
+      });
+
+      if (updates.length === 0) {
+        alert('No entries found from 7 days ago to copy.');
+        setSaveStatus('saved');
+        return;
+      }
+
+      const postRes = await fetch('/api/blocks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: currentDate, updates })
+      });
+      if (!postRes.ok) throw new Error(`HTTP ${postRes.status}`);
+
+      await loadBlocksForDate(currentDate);
+      setSaveStatus('saved', `Copied ${updates.length} blocks`);
+      scheduleHeatmapRefresh();
+    } catch (e) {
+      console.error('Error auto-filling day:', e);
+      setSaveStatus('error', 'Auto-fill Failed');
+    }
+  }
+
+  // ==========================================================================
+  // Pane 4: Time Breakdown Dashboard
+  // ==========================================================================
+  async function loadStatsBreakdown(dateStr, range) {
+    activeStatRange = range;
+    try {
+      const res = await fetch(`/api/stats?date=${encodeURIComponent(dateStr)}&range=${range}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderStatsBreakdown(data);
+    } catch (err) {
+      console.error('Failed to load stats breakdown:', err);
+    }
+  }
+
+  function renderStatsBreakdown(data) {
+    statsTitleLabel.textContent = data.title;
+    statTotalTracked.textContent = `${data.total_tracked_hours.toFixed(1)}h`;
+    statTrackingRate.textContent = `${data.tracking_percentage.toFixed(0)}%`;
+
+    const activeCats = (data.category_breakdown || []).filter(c => c.code !== -1 && c.hours > 0);
+    statTopCat.textContent = activeCats.length > 0 ? activeCats[0].name : '—';
+
+    // Render Category Bars
+    categoryBarsList.innerHTML = '';
+    (data.category_breakdown || []).forEach(cat => {
+      if (cat.hours === 0) return;
+      const row = document.createElement('div');
+      row.className = 'category-bar-row';
+      row.innerHTML = `
+        <div class="cat-bar-header">
+          <div class="cat-name-badge">
+            <span class="cat-dot" style="background-color: ${cat.color}"></span>
+            <strong>${cat.name}</strong>
+          </div>
+          <span class="cat-hours-text">${cat.hours.toFixed(1)}h (${cat.percentage}%)</span>
+        </div>
+        <div class="cat-progress-track">
+          <div class="cat-progress-fill" style="width: ${Math.min(100, cat.percentage)}%; background-color: ${cat.color}"></div>
+        </div>
+      `;
+      categoryBarsList.appendChild(row);
+    });
+
+    // Render Top Tags Cloud
+    topTagsCloud.innerHTML = '';
+    (data.top_tags || []).forEach(t => {
+      const pill = document.createElement('div');
+      pill.className = 'tag-stat-pill';
+      pill.innerHTML = `
+        <span class="cat-dot" style="background-color: ${t.color}"></span>
+        <strong>#${t.tag}</strong>
+        <span>${t.hours.toFixed(1)}h</span>
+      `;
+      topTagsCloud.appendChild(pill);
     });
   }
 
@@ -505,8 +1195,6 @@
       // Ignore polling errors
     }
   }
-
-  let lastGitError = '';
 
   function updateGitStatusUI(data) {
     const status = data.status || 'idle';
@@ -555,12 +1243,12 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
-      statTotalHours.textContent = Number(data.total_hours || 0).toFixed(1);
-      statTotalBlocks.textContent = data.total_blocks || 0;
+      statSearchHours.textContent = Number(data.total_hours || 0).toFixed(1);
+      statSearchBlocks.textContent = data.total_blocks || 0;
 
       const records = data.results || [];
       const uniqueDays = new Set(records.map(r => r.date));
-      statUniqueDays.textContent = uniqueDays.size;
+      statSearchDays.textContent = uniqueDays.size;
 
       if (records.length === 0) {
         analyticsResults.innerHTML = '<div class="empty-results-msg">No matching records found for this query.</div>';
@@ -602,15 +1290,15 @@
     }
   }
 
-  function escapeHtml(str) {
-    return str.replace(/[&<>'"]/g, 
-      tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
-    );
-  }
-
   // --- Global Event Bindings ---
   function initEvents() {
-    // Desktop mouse up clears drag state
+    // Dismiss dropdown on window click outside
+    document.addEventListener('click', (e) => {
+      if (!autocompleteDropdown.contains(e.target) && e.target !== activeInputEl) {
+        hideAutocomplete();
+      }
+    });
+
     document.addEventListener('mouseup', () => {
       if (isDragging) {
         isDragging = false;
@@ -664,11 +1352,59 @@
       }
     });
 
-    // Heatmap Buttons
-    btnRefreshHeatmap.addEventListener('click', refreshHeatmapImage);
-    btnScrollBottom.addEventListener('click', scrollHeatmapToBottom);
+    // Quick fill from last week button on Timeline header
+    btnQuickFillLastWeek.addEventListener('click', copyEntireDayFromLastWeek);
+    btnCopyEntireDay.addEventListener('click', copyEntireDayFromLastWeek);
 
-    // Git Status Pill Click to Retry
+    // Weekly Grid Nav
+    btnPrevWeek.addEventListener('click', () => {
+      const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
+      const prev = new Date(y, m - 1, d - 7);
+      loadWeeklySpreadsheet(getLocalDateString(prev));
+    });
+
+    btnNextWeek.addEventListener('click', () => {
+      const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
+      const next = new Date(y, m - 1, d + 7);
+      loadWeeklySpreadsheet(getLocalDateString(next));
+    });
+
+    btnCurrentWeek.addEventListener('click', () => {
+      loadWeeklySpreadsheet(getLocalDateString());
+    });
+
+    btnRefreshWeek.addEventListener('click', () => {
+      loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+    });
+
+    // Heatmap Scopes & Buttons
+    scopeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        scopeBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        heatmapRange = btn.dataset.range;
+        updateHeatmapImage();
+      });
+    });
+
+    btnRefreshHeatmap.addEventListener('click', updateHeatmapImage);
+    btnClearCategoryFilter.addEventListener('click', () => {
+      heatmapCategoryFilter = null;
+      btnClearCategoryFilter.classList.add('hidden');
+      renderLegend();
+      updateHeatmapImage();
+    });
+
+    // Stats Range Buttons
+    statRangeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        statRangeBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        loadStatsBreakdown(currentDate, btn.dataset.statRange);
+      });
+    });
+
+    // Git Status Pill Retry Click
     gitStatusPill.addEventListener('click', async () => {
       if (gitStatusPill.classList.contains('status-git-error')) {
         const retry = confirm(
@@ -705,9 +1441,9 @@
     analyticsForm.addEventListener('submit', runAnalyticsSearch);
     btnResetAnalytics.addEventListener('click', () => {
       analyticsForm.reset();
-      statTotalHours.textContent = '0.0';
-      statTotalBlocks.textContent = '0';
-      statUniqueDays.textContent = '0';
+      statSearchHours.textContent = '0.0';
+      statSearchBlocks.textContent = '0';
+      statSearchDays.textContent = '0';
       analyticsResults.innerHTML = '<div class="empty-results-msg">Run a search to see matched historical entries</div>';
     });
 
@@ -722,9 +1458,9 @@
   // --- Initializer ---
   async function init() {
     initEvents();
+    initWorkspaceTabs();
     await loadCategories();
 
-    // Default to today or query param ?date=YYYY-MM-DD
     const urlParams = new URLSearchParams(window.location.search);
     const dateParam = urlParams.get('date');
     const initialDate = (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam))
@@ -732,11 +1468,6 @@
       : getLocalDateString();
 
     await loadBlocksForDate(initialDate);
-
-    // Initial heatmap scroll to bottom once image is loaded
-    heatmapImage.addEventListener('load', () => {
-      scrollHeatmapToBottom();
-    }, { once: true });
 
     // Background git status poller every 3.5s
     pollGitStatus();
@@ -751,4 +1482,3 @@
   }
 
 })();
-

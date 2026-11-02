@@ -45,10 +45,10 @@
         <span class="btn-label">Select Mode</span>
       </button>
 
-      <!-- Analytics Button -->
-      <button id="btn-open-analytics" class="tool-btn" title="Search & Analytics">
+      <!-- Analytics Search Modal Trigger -->
+      <button id="btn-open-analytics" class="tool-btn" title="Search & Query Engine">
         <span class="icon">🔍</span>
-        <span class="btn-label">Analytics</span>
+        <span class="btn-label">Search</span>
       </button>
 
       <!-- Save Status Pill -->
@@ -73,61 +73,193 @@
         <span id="batch-range-label" class="batch-range"></span>
       </div>
       <div class="batch-input-wrap">
-        <input type="text" id="batch-entry-input" placeholder="Type entry once with #tags (e.g. ISI Prep #math)..." autocomplete="off">
+        <input type="text" id="batch-entry-input" placeholder="Type entry once with #tags (e.g. CS Practical #cs)..." autocomplete="off">
         <button id="btn-batch-apply" class="batch-btn apply-btn">Apply to Selection</button>
         <button id="btn-batch-cancel" class="batch-btn cancel-btn">Clear</button>
       </div>
     </div>
   </div>
 
+  <!-- Smart Autocomplete Floating Dropdown Menu -->
+  <div id="autocomplete-dropdown" class="autocomplete-dropdown hidden"></div>
+
   <!-- Main Split Layout -->
   <main class="app-layout">
-    <!-- Left Column: 48-Block Timeline -->
+    <!-- Left Column: Daily 48-Block Timeline -->
     <section class="timeline-column" id="timeline-container">
       <div class="column-header">
         <div class="col-title-wrap">
-          <h2>Timeline</h2>
+          <h2>Daily Timeline</h2>
           <span class="blocks-summary" id="timeline-summary">48 Blocks · 24.0 Hours</span>
         </div>
-        <div class="timeline-hint">
-          <span class="desktop-hint">Click & drag across rows to batch-edit</span>
-          <span class="mobile-hint">Use "Select Mode" to batch-edit blocks</span>
+        <div class="timeline-actions">
+          <button id="btn-quick-fill-lastweek" class="tool-btn small-btn" title="Copy full day's activities from same weekday last week">
+            <span class="icon">⚡</span> Fill Last Week
+          </button>
         </div>
       </div>
 
       <!-- Vertical Blocks List -->
       <div class="blocks-list" id="blocks-list">
-        <!-- Rendered dynamically by script.js -->
         <div class="loading-placeholder">Loading 48 time blocks...</div>
       </div>
     </section>
 
-    <!-- Right Column: Seaborn Heatmap & Visualization -->
-    <section class="heatmap-column">
-      <div class="column-header heatmap-header">
-        <div class="col-title-wrap">
-          <h2>Longitudinal Heatmap</h2>
-          <span class="heatmap-meta" id="heatmap-meta-label">Seaborn 48×340 Matrix</span>
-        </div>
-        <div class="heatmap-actions">
-          <button id="btn-refresh-heatmap" class="tool-btn small-btn" title="Refresh Heatmap Image">
-            <span class="icon">↻</span> Refresh
+    <!-- Right Column: Multi-Pane Workspace -->
+    <section class="workspace-column">
+      <!-- Workspace Navigation Tabs -->
+      <div class="workspace-tabs-header">
+        <div class="workspace-tabs">
+          <button class="ws-tab active" data-pane="pane-weekly">
+            <span class="tab-icon">📊</span> Weekly Grid
           </button>
-          <button id="btn-scroll-bottom" class="tool-btn small-btn" title="Scroll Heatmap to Latest Date">
-            ↓ Latest
+          <button class="ws-tab" data-pane="pane-heatmap">
+            <span class="tab-icon">🗺️</span> Heatmap
+          </button>
+          <button class="ws-tab" data-pane="pane-lastweek">
+            <span class="tab-icon">⏳</span> Last Week
+          </button>
+          <button class="ws-tab" data-pane="pane-stats">
+            <span class="tab-icon">📈</span> Breakdown
           </button>
         </div>
       </div>
 
-      <!-- Categories Color Legend -->
-      <div class="categories-legend" id="categories-legend">
-        <!-- Populated dynamically -->
+      <!-- Pane 1: Weekly Spreadsheet Matrix Grid -->
+      <div class="workspace-pane active" id="pane-weekly">
+        <div class="pane-subbar">
+          <div class="subbar-nav">
+            <button id="btn-prev-week" class="nav-btn small-btn">◀ Prev Week</button>
+            <span id="weekly-range-label" class="weekly-range-badge">Week of ...</span>
+            <button id="btn-current-week" class="nav-btn small-btn today-btn">This Week</button>
+            <button id="btn-next-week" class="nav-btn small-btn">Next Week ▶</button>
+          </div>
+          <div class="subbar-tools">
+            <span class="pane-hint">Click any cell to edit or jump timeline</span>
+            <button id="btn-refresh-week" class="tool-btn small-btn" title="Reload Weekly Grid">
+              <span class="icon">↻</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="weekly-spreadsheet-wrapper" id="weekly-spreadsheet-wrapper">
+          <table class="weekly-table" id="weekly-table">
+            <thead>
+              <tr id="weekly-table-header-row">
+                <th class="time-col-header">Time</th>
+                <!-- Mon to Sun populated by JS -->
+              </tr>
+            </thead>
+            <tbody id="weekly-table-body">
+              <!-- 48 rows populated by JS -->
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <!-- Heatmap Scrollable Viewer -->
-      <div class="heatmap-viewport" id="heatmap-viewport">
-        <div class="heatmap-wrapper" id="heatmap-wrapper">
-          <img id="heatmap-image" src="/api/heatmap" alt="Mnemosyne Longitudinal Heatmap" loading="lazy">
+      <!-- Pane 2: Scoped & Filterable Heatmap -->
+      <div class="workspace-pane" id="pane-heatmap">
+        <div class="pane-subbar heatmap-subbar">
+          <div class="heatmap-scopes">
+            <span class="scope-label">Scope:</span>
+            <button class="scope-btn" data-range="7d">7 Days</button>
+            <button class="scope-btn" data-range="14d">14 Days</button>
+            <button class="scope-btn active" data-range="30d">30 Days</button>
+            <button class="scope-btn" data-range="90d">90 Days</button>
+            <button class="scope-btn" data-range="all">All Time</button>
+          </div>
+          <div class="heatmap-tools">
+            <button id="btn-clear-category-filter" class="tool-btn small-btn hidden" title="Show all categories">
+              ✕ Clear Filter
+            </button>
+            <button id="btn-refresh-heatmap" class="tool-btn small-btn" title="Refresh Heatmap Image">
+              <span class="icon">↻</span> Refresh
+            </button>
+          </div>
+        </div>
+
+        <!-- Categories Color Legend (Click to Isolate/Focus) -->
+        <div class="categories-legend" id="categories-legend">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Heatmap Viewport -->
+        <div class="heatmap-viewport" id="heatmap-viewport">
+          <div class="heatmap-wrapper" id="heatmap-wrapper">
+            <img id="heatmap-image" src="/api/heatmap?range=30d" alt="Mnemosyne Scoped Heatmap" loading="lazy">
+          </div>
+        </div>
+      </div>
+
+      <!-- Pane 3: Last Week Recurrence Inspector -->
+      <div class="workspace-pane" id="pane-lastweek">
+        <div class="pane-subbar">
+          <div class="subbar-nav">
+            <span class="inspector-badge">Comparing <strong id="lw-today-name">Today</strong> vs <strong id="lw-past-name">7 Days Ago</strong></span>
+          </div>
+          <div class="subbar-tools">
+            <button id="btn-copy-entire-day" class="tool-btn small-btn action-highlight" title="Copy all entries from 7 days ago into today">
+              ⚡ Copy Entire Day from Last Week
+            </button>
+          </div>
+        </div>
+
+        <div class="lastweek-comparison-wrapper">
+          <div class="lastweek-header-row">
+            <span class="col-head time-head">Time</span>
+            <span class="col-head today-head">Today (<span id="lw-head-today"></span>)</span>
+            <span class="col-head past-head">Last Week (<span id="lw-head-past"></span>)</span>
+            <span class="col-head action-head">Action</span>
+          </div>
+          <div class="lastweek-rows-container" id="lastweek-rows-container">
+            <!-- 48 rows populated dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Pane 4: Time Allocation & Breakdown Dashboard -->
+      <div class="workspace-pane" id="pane-stats">
+        <div class="pane-subbar">
+          <div class="stats-ranges">
+            <button class="stat-range-btn active" data-stat-range="week">This Week</button>
+            <button class="stat-range-btn" data-stat-range="day">Today</button>
+            <button class="stat-range-btn" data-stat-range="month">Last 30 Days</button>
+          </div>
+          <span id="stats-title-label" class="stats-title-badge">Week Summary</span>
+        </div>
+
+        <div class="stats-dashboard-content">
+          <!-- Quick Metric Cards -->
+          <div class="metric-cards-row">
+            <div class="metric-card">
+              <span class="metric-value" id="stat-total-tracked">0.0h</span>
+              <span class="metric-label">Logged Time</span>
+            </div>
+            <div class="metric-card">
+              <span class="metric-value" id="stat-tracking-rate">0%</span>
+              <span class="metric-label">Tracking Rate</span>
+            </div>
+            <div class="metric-card">
+              <span class="metric-value" id="stat-top-cat">—</span>
+              <span class="metric-label">Top Category</span>
+            </div>
+          </div>
+
+          <!-- Category Progress Bars -->
+          <div class="stats-section">
+            <h3 class="section-title">Category Time Allocation</h3>
+            <div class="category-bars-list" id="category-bars-list">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Top Tags -->
+          <div class="stats-section">
+            <h3 class="section-title">Top Activity Tags</h3>
+            <div class="top-tags-cloud" id="top-tags-cloud">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -154,7 +286,6 @@
             <label for="filter-category">Category</label>
             <select id="filter-category">
               <option value="">All Categories</option>
-              <!-- Filled dynamically -->
             </select>
           </div>
           <div class="filter-group">
@@ -178,15 +309,15 @@
         <!-- Analytics Stats Cards -->
         <div class="analytics-stats">
           <div class="stat-card">
-            <span class="stat-value" id="stat-total-hours">0.0</span>
+            <span class="stat-value" id="stat-search-hours">0.0</span>
             <span class="stat-label">Total Hours</span>
           </div>
           <div class="stat-card">
-            <span class="stat-value" id="stat-total-blocks">0</span>
+            <span class="stat-value" id="stat-search-blocks">0</span>
             <span class="stat-label">Matching Blocks</span>
           </div>
           <div class="stat-card">
-            <span class="stat-value" id="stat-unique-days">0</span>
+            <span class="stat-value" id="stat-search-days">0</span>
             <span class="stat-label">Active Days</span>
           </div>
         </div>
@@ -202,4 +333,3 @@
   <script src="/static/script.js"></script>
 </body>
 </html>
-

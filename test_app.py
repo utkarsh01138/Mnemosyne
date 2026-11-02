@@ -107,6 +107,48 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(res.headers["content-type"], "image/png")
         self.assertGreater(len(res.content), 1000)
 
+    def test_scoped_heatmap(self):
+        res = client.get("/api/heatmap?range=7d&date=2026-11-02")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers["content-type"], "image/png")
+        self.assertGreater(len(res.content), 500)
+
+        # With category highlight
+        res_cat = client.get("/api/heatmap?range=30d&category=1&date=2026-11-02")
+        self.assertEqual(res_cat.status_code, 200)
+        self.assertEqual(res_cat.headers["content-type"], "image/png")
+
+    def test_week_endpoint(self):
+        res = client.get("/api/week?date=2026-11-02")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(len(data["days"]), 7)
+        self.assertEqual(data["days"][0]["weekday"], "Monday")
+        self.assertEqual(len(data["days"][0]["blocks"]), 48)
+
+    def test_last_week_endpoint(self):
+        res = client.get("/api/last-week?date=2026-11-02")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("today_blocks", data)
+        self.assertIn("last_week_blocks", data)
+        self.assertEqual(len(data["today_blocks"]), 48)
+        self.assertEqual(len(data["last_week_blocks"]), 48)
+
+    def test_suggestions_endpoint(self):
+        res = client.get("/api/suggestions?date=2026-11-02&block_index=16&q=cs")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("matching_tags", data)
+        self.assertGreater(len(data["matching_tags"]), 0)
+
+    def test_stats_endpoint(self):
+        res = client.get("/api/stats?date=2026-11-02&range=week")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("category_breakdown", data)
+        self.assertIn("top_tags", data)
+
 if __name__ == "__main__":
     unittest.main()
 
