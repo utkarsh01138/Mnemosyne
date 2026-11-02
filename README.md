@@ -54,7 +54,8 @@ Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunc
 
 | Code | Category | Hex Color | Color Swatch | Representative Tags |
 |:---:|:---|:---:|:---:|:---|
-| `-1` | **Unmatched** | `#ff0000` | 🔴 Red | Unrecognized tags or untagged text |
+| `-2` | **Unfilled** | `Canvas Bg` | ⬜ Transparent | Blank / unlogged blocks (no red clutter) |
+| `-1` | **Unmatched** | `#565f89` | 🪨 Neutral Slate | Untagged text or unrecognized hashtags |
 | `0` | **Sleep** | `#1a237e` | 🟦 Deep Blue | `#sleep`, `#asleep`, `#nap` |
 | `1` | **Study** | `#e65100` | 🟧 Dark Orange | `#math`, `#phy`, `#cs`, `#study`, `#chem`, `#eng`, `#notes` |
 | `2` | **School** | `#fbc02d` | 🟨 Yellow | `#college`, `#exams`, `#snu`, `#uni`, `#practicals`, `#pace` |
@@ -83,18 +84,27 @@ Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunc
 ## 🖥️ Workspace Panes & Features
 
 ### 1. 📊 The 4-Pane Workspace
-- **Pane 1: Weekly Spreadsheet Matrix:** 7-column spreadsheet view (Monday → Sunday) for recurring college classes and timetable overview. In-cell editing with instant auto-save.
-- **Pane 2: Scoped Longitudinal Heatmap:** Timeframe scopes (`7d`, `14d`, `30d`, `90d`, `All Time`) and Category Isolation focus mode (click any category in legend to dim non-selected blocks).
+- **Pane 1: Weekly Spreadsheet Matrix:** Spreadsheet grid with 4 flexible horizon views:
+  - **Mon–Sun:** Standard academic/calendar week (Monday → Sunday).
+  - **Sun–Sat:** Traditional week starting on Sunday.
+  - **7 Days:** Rolling 7 continuous days from selected date or today.
+  - **3 Days:** Focused triad (Yesterday, Today, Tomorrow) for rapid short-term logging.
+  Includes in-cell editing with instant auto-save and zero red clutter for unfilled blocks.
+- **Pane 2: Scoped Longitudinal Heatmap:** Timeframe scopes (`7d`, `14d`, `30d`, `90d`, `All Time`) and Category Isolation focus mode (click any category in legend to dim non-selected blocks). Unfilled blocks render completely blank on the theme's canvas.
 - **Pane 3: Last Week Inspector:** Side-by-side comparison between today and 7 days ago, with single-block duplicate button and full-day auto-fill.
 - **Pane 4: Time Breakdown & Stats:** Category allocation progress bars, coverage percentage, and top activity tags.
 
 ### 2. ⚡ Speed & Flow Tools
 - **⏱️ Live "Now" Indicator:** Glowing border and "NOW" badge on today's active 30-minute block, with a `[⏱️ Now]` jump button that smoothly centers your timeline.
 - **⚡ Quick-Tap Tags Bar:** One-tap pill strip right above the timeline showing your top frequent tags for rapid logging without typing.
-- **✨ Smart Autocomplete:** Dropdown suggests tags with category colors as you type, with context-aware "Same time last week" suggestions on `Tab` or `Enter`.
+- **✨ Smart Autocomplete & Hashtag Detection:** 
+  - Typing `#` explicitly activates tag suggestions with letter-by-letter prefix matching (e.g. `#w` suggests `#walk`, `#writing`, etc.).
+  - Contextual "Same time last week" suggestions are displayed only when relevant; if you type text that doesn't match last week, suggestions stop automatically.
+  - Pressing `Enter` commits your typed entry directly without accidental suggestion overwriting (use arrow keys or `Tab` to deliberately pick a suggestion).
+- **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (20–95%) with authentic macOS glassmorphism across all tiles and headers.
 - **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
 
-### 3. 🎨 6 VS Code Color Themes
+### 3. 🎨 6 VS Code Color Themes + Wallpaper Glass
 Switch dynamically from the header dropdown; preference is persisted in browser storage and coordinates Seaborn heatmap re-rendering:
 1. **Tokyo Night Dark** (Default)
 2. **Ayu Dark (Lighter)**
@@ -102,6 +112,7 @@ Switch dynamically from the header dropdown; preference is persisted in browser 
 4. **Black Ocean (OLED Pitch Black)**
 5. **GitHub Dark Default**
 6. **Catppuccin Mocha**
+*(Or pair with your own custom wallpaper for macOS frosted glass).*
 
 ### 4. ⌨️ Keyboard Shortcuts
 Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet:
