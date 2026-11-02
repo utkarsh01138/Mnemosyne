@@ -13513,7 +13513,7 @@ date,block_index,time_label,entry,primary_category_code,all_tags_array
 2026-11-02,23,1130 - 1200,#morning,7,morning
 2026-11-02,24,1200 - 1230,DH 01 #lunch,9,lunch
 2026-11-02,25,1230 - 1300,Waiting for CSD Class to begin #waiting,9,waiting
-2026-11-02,26,1300 - 1330,#asleep,0,asleep
+2026-11-02,26,1300 - 1330,Walking around campus #walk,4,walk
 2026-11-02,27,1330 - 1400,,-1,
 2026-11-02,28,1400 - 1430,,-1,
 2026-11-02,29,1430 - 1500,,-1,
