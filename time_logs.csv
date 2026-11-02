@@ -13497,8 +13497,8 @@ date,block_index,time_label,entry,primary_category_code,all_tags_array
 2026-11-02,7,0330 - 0400,#asleep,0,asleep
 2026-11-02,8,0400 - 0430,#asleep,0,asleep
 2026-11-02,9,0430 - 0500,#asleep,0,asleep
-2026-11-02,10,0500 - 0530,#asleep,0,asleep
-2026-11-02,11,0530 - 0600,#asleep,0,asleep
+2026-11-02,10,0500 - 0530,Building Mnemosyne v2 #mnemosyne #projects,3,mnemosyne;projects
+2026-11-02,11,0530 - 0600,Writing unit tests #cs,1,cs
 2026-11-02,12,0600 - 0630,#asleep,0,asleep
 2026-11-02,13,0630 - 0700,#asleep,0,asleep
 2026-11-02,14,0700 - 0730,#asleep,0,asleep
