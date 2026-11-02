@@ -45,6 +45,172 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* ==========================================================================
+   Theme Color Schemes
+   ========================================================================== */
+
+/* 1. Tokyo Night Dark (Explicit) */
+[data-theme="tokyo-night"] {
+  --bg-main: #1a1b26;
+  --bg-surface: #1f2335;
+  --bg-card: #24283b;
+  --bg-hover: #292e42;
+  --bg-active: #2f354f;
+  --bg-input: #16161e;
+
+  --border-subtle: #292e42;
+  --border-strong: #414868;
+  --border-focus: #7aa2f7;
+
+  --text-primary: #c0caf5;
+  --text-secondary: #9aa5ce;
+  --text-muted: #565f89;
+  --text-highlight: #7dcfff;
+
+  --accent-blue: #7aa2f7;
+  --accent-purple: #bb9af7;
+  --accent-cyan: #7dcfff;
+  --accent-green: #9ece6a;
+  --accent-orange: #ff9e64;
+  --accent-yellow: #e0af68;
+  --accent-red: #f7768e;
+}
+
+/* 2. Ayu Dark (Lighter) */
+[data-theme="ayu-dark"] {
+  --bg-main: #0b0e14;
+  --bg-surface: #0f141c;
+  --bg-card: #141923;
+  --bg-hover: #1f2533;
+  --bg-active: #273042;
+  --bg-input: #0a0d13;
+
+  --border-subtle: #1a202c;
+  --border-strong: #2d364a;
+  --border-focus: #ffb454;
+
+  --text-primary: #e6e1cf;
+  --text-secondary: #b3b1ad;
+  --text-muted: #606877;
+  --text-highlight: #ffb454;
+
+  --accent-blue: #39bae6;
+  --accent-purple: #d4bfff;
+  --accent-cyan: #95e6cb;
+  --accent-green: #c2d94c;
+  --accent-orange: #ff8f40;
+  --accent-yellow: #e6b450;
+  --accent-red: #ff3333;
+}
+
+/* 3. Abyss (VS Code Ocean Midnight) */
+[data-theme="abyss"] {
+  --bg-main: #000c18;
+  --bg-surface: #051525;
+  --bg-card: #081d33;
+  --bg-hover: #0c2744;
+  --bg-active: #13385e;
+  --bg-input: #030e1a;
+
+  --border-subtle: #102a45;
+  --border-strong: #1b446e;
+  --border-focus: #3b8eea;
+
+  --text-primary: #80a4db;
+  --text-secondary: #5e84be;
+  --text-muted: #3d567d;
+  --text-highlight: #80ffd4;
+
+  --accent-blue: #3b8eea;
+  --accent-purple: #9966ff;
+  --accent-cyan: #40ffff;
+  --accent-green: #22aa44;
+  --accent-orange: #dd8822;
+  --accent-yellow: #ffee80;
+  --accent-red: #ff3838;
+}
+
+/* 4. Black Ocean (OLED Pitch Black + Electric Cyan) */
+[data-theme="black-ocean"] {
+  --bg-main: #000000;
+  --bg-surface: #0a0e14;
+  --bg-card: #121820;
+  --bg-hover: #1b2430;
+  --bg-active: #253242;
+  --bg-input: #05080c;
+
+  --border-subtle: #1a2332;
+  --border-strong: #2a3b54;
+  --border-focus: #00e8c6;
+
+  --text-primary: #e2f1f8;
+  --text-secondary: #90afc5;
+  --text-muted: #4e6378;
+  --text-highlight: #00e8c6;
+
+  --accent-blue: #00b4d8;
+  --accent-purple: #9d4edd;
+  --accent-cyan: #00f0ff;
+  --accent-green: #00f59b;
+  --accent-orange: #ff9100;
+  --accent-yellow: #ffd166;
+  --accent-red: #ff4d6d;
+}
+
+/* 5. GitHub Dark Default */
+[data-theme="github-dark"] {
+  --bg-main: #0d1117;
+  --bg-surface: #161b22;
+  --bg-card: #21262d;
+  --bg-hover: #30363d;
+  --bg-active: #3b434d;
+  --bg-input: #090d13;
+
+  --border-subtle: #21262d;
+  --border-strong: #30363d;
+  --border-focus: #58a6ff;
+
+  --text-primary: #c9d1d9;
+  --text-secondary: #8b949e;
+  --text-muted: #6e7681;
+  --text-highlight: #58a6ff;
+
+  --accent-blue: #58a6ff;
+  --accent-purple: #bc8cff;
+  --accent-cyan: #39c5cf;
+  --accent-green: #3fb950;
+  --accent-orange: #f0883e;
+  --accent-yellow: #d29922;
+  --accent-red: #ff7b72;
+}
+
+/* 6. Catppuccin Mocha */
+[data-theme="catppuccin"] {
+  --bg-main: #1e1e2e;
+  --bg-surface: #181825;
+  --bg-card: #313244;
+  --bg-hover: #45475a;
+  --bg-active: #585b70;
+  --bg-input: #11111b;
+
+  --border-subtle: #313244;
+  --border-strong: #45475a;
+  --border-focus: #89b4fa;
+
+  --text-primary: #cdd6f4;
+  --text-secondary: #a6adc8;
+  --text-muted: #6c7086;
+  --text-highlight: #89dceb;
+
+  --accent-blue: #89b4fa;
+  --accent-purple: #cba6f7;
+  --accent-cyan: #94e2d5;
+  --accent-green: #a6e3a1;
+  --accent-orange: #fab387;
+  --accent-yellow: #f9e2af;
+  --accent-red: #f38ba8;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -241,6 +407,48 @@ body {
   background: var(--bg-hover);
   color: var(--text-primary);
   border-color: var(--border-strong);
+}
+
+/* Theme Picker Dropdown in Header */
+.theme-picker-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 4px 10px;
+  transition: all 0.15s ease;
+}
+
+.theme-picker-wrap:hover,
+.theme-picker-wrap:focus-within {
+  border-color: var(--border-focus);
+  background-color: var(--bg-hover);
+}
+
+.theme-icon {
+  font-size: 13px;
+  line-height: 1;
+  user-select: none;
+}
+
+.theme-select {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  padding: 2px 0;
+}
+
+.theme-select option {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
 }
 
 .small-btn {
@@ -1472,6 +1680,17 @@ body {
 
   .header-actions {
     order: 2;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .theme-picker-wrap {
+    padding: 3px 6px;
+  }
+
+  .theme-select {
+    font-size: 10px;
+    max-width: 110px;
   }
 
   .date-navigator {

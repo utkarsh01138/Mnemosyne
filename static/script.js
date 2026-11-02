@@ -40,6 +40,9 @@
   let heatmapCategoryFilter = null;
   let activeStatRange = 'week';
 
+  // Theme State
+  let currentTheme = localStorage.getItem('mnemosyne_theme') || 'tokyo-night';
+
   // Autocomplete State
   let activeInputEl = null;
   let activeInputIndex = null;
@@ -61,6 +64,7 @@
   const btnToday = document.getElementById('btn-today');
   const btnToggleSelectMode = document.getElementById('btn-toggle-select-mode');
   const btnOpenAnalytics = document.getElementById('btn-open-analytics');
+  const themeSelect = document.getElementById('theme-select');
   const btnQuickFillLastWeek = document.getElementById('btn-quick-fill-lastweek');
   const saveStatusPill = document.getElementById('save-status-pill');
   const saveStatusText = document.getElementById('save-status-text');
@@ -962,10 +966,24 @@
   }
 
   // ==========================================================================
+  // Theme Switching System
+  // ==========================================================================
+  function applyTheme(themeName) {
+    currentTheme = themeName || 'tokyo-night';
+    document.documentElement.setAttribute('data-theme', currentTheme);
+    if (themeSelect) {
+      themeSelect.value = currentTheme;
+    }
+    localStorage.setItem('mnemosyne_theme', currentTheme);
+    // Refresh heatmap with the current theme styling
+    updateHeatmapImage();
+  }
+
+  // ==========================================================================
   // Pane 2: Scoped Heatmap (With Range Selectors & Category Isolation)
   // ==========================================================================
   function updateHeatmapImage() {
-    let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&t=${Date.now()}`;
+    let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&theme=${encodeURIComponent(currentTheme)}&t=${Date.now()}`;
     if (heatmapCategoryFilter !== null) {
       url += `&category=${heatmapCategoryFilter}`;
     }
@@ -1447,6 +1465,13 @@
       analyticsResults.innerHTML = '<div class="empty-results-msg">Run a search to see matched historical entries</div>';
     });
 
+    // Theme Selector
+    if (themeSelect) {
+      themeSelect.addEventListener('change', (e) => {
+        applyTheme(e.target.value);
+      });
+    }
+
     // Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !analyticsModal.classList.contains('hidden')) {
@@ -1457,6 +1482,9 @@
 
   // --- Initializer ---
   async function init() {
+    // Immediately apply saved or default theme
+    applyTheme(currentTheme);
+
     initEvents();
     initWorkspaceTabs();
     await loadCategories();

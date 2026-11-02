@@ -118,6 +118,13 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(res_cat.status_code, 200)
         self.assertEqual(res_cat.headers["content-type"], "image/png")
 
+    def test_heatmap_themes(self):
+        for theme in ["ayu-dark", "abyss", "black-ocean", "github-dark", "catppuccin"]:
+            res = client.get(f"/api/heatmap?range=7d&date=2026-11-02&theme={theme}")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.headers["content-type"], "image/png")
+            self.assertEqual(res.headers.get("x-heatmap-theme"), theme)
+
     def test_week_endpoint(self):
         res = client.get("/api/week?date=2026-11-02")
         self.assertEqual(res.status_code, 200)

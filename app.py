@@ -42,6 +42,51 @@ CATEGORY_INFO = {
      9: {"name": "Miscellaneous", "color": "#9e9e9e", "description": "Meals, waiting, routine"}
 }
 
+THEME_HEATMAP_STYLES = {
+    "tokyo-night": {
+        "bg": "#1a1b26",
+        "text": "#c0caf5",
+        "subtext": "#a9b1d6",
+        "dim": "#1e2030",
+        "line": "#1a1b26",
+    },
+    "ayu-dark": {
+        "bg": "#0b0e14",
+        "text": "#e6e1cf",
+        "subtext": "#8c9099",
+        "dim": "#141923",
+        "line": "#0b0e14",
+    },
+    "abyss": {
+        "bg": "#000c18",
+        "text": "#80a4db",
+        "subtext": "#5e84be",
+        "dim": "#051525",
+        "line": "#000c18",
+    },
+    "black-ocean": {
+        "bg": "#000000",
+        "text": "#e2f1f8",
+        "subtext": "#90afc5",
+        "dim": "#121820",
+        "line": "#000000",
+    },
+    "github-dark": {
+        "bg": "#0d1117",
+        "text": "#c9d1d9",
+        "subtext": "#8b949e",
+        "dim": "#21262d",
+        "line": "#0d1117",
+    },
+    "catppuccin": {
+        "bg": "#1e1e2e",
+        "text": "#cdd6f4",
+        "subtext": "#a6adc8",
+        "dim": "#313244",
+        "line": "#1e1e2e",
+    },
+}
+
 TAG_TO_CATEGORY: Dict[str, int] = {
     # 0: Sleep
     'sleep': 0, 'asleep': 0, 'nap': 0,
@@ -635,7 +680,8 @@ class HeatmapGenerator:
         self,
         range_type: str = "30d",
         highlight_category: Optional[int] = None,
-        reference_date: Optional[str] = None
+        reference_date: Optional[str] = None,
+        theme: str = "tokyo-night"
     ) -> bytes:
         df = self.data_engine.df.copy()
         if df.empty:
@@ -646,6 +692,14 @@ class HeatmapGenerator:
             return b""
 
         ref_date = reference_date if (reference_date and reference_date in all_dates) else all_dates[-1]
+
+        # Theme styling configuration
+        theme_style = THEME_HEATMAP_STYLES.get(theme, THEME_HEATMAP_STYLES["tokyo-night"])
+        bg_col = theme_style["bg"]
+        text_col = theme_style["text"]
+        subtext_col = theme_style["subtext"]
+        dim_col = theme_style["dim"]
+        line_col = theme_style["line"]
 
         # Filter dates based on range_type
         if range_type == "7d":
@@ -701,14 +755,14 @@ class HeatmapGenerator:
              9: "#9e9e9e"
         }
 
-        # If category isolation is enabled, dim others to dark slate
+        # If category isolation is enabled, dim others using theme dim color
         palette_to_use = {}
         for k, v in mnemosyne_palette.items():
             if highlight_category is not None:
                 if k == highlight_category:
                     palette_to_use[k] = v
                 else:
-                    palette_to_use[k] = "#1e2030"
+                    palette_to_use[k] = dim_col
             else:
                 palette_to_use[k] = v
 
@@ -717,8 +771,8 @@ class HeatmapGenerator:
         bounds = [k - 0.5 for k in sorted_keys] + [sorted_keys[-1] + 0.5]
         norm = mcolors.BoundaryNorm(bounds, cmap.N)
 
-        fig, ax = plt.subplots(figsize=(16, fig_h), facecolor="#1a1b26")
-        ax.set_facecolor("#1a1b26")
+        fig, ax = plt.subplots(figsize=(16, fig_h), facecolor=bg_col)
+        ax.set_facecolor(bg_col)
 
         sns.heatmap(
             pivot_df,
@@ -727,18 +781,18 @@ class HeatmapGenerator:
             cbar=False,
             ax=ax,
             linewidths=line_width,
-            linecolor="#1a1b26",
+            linecolor=line_col,
             rasterized=(line_width == 0.0)
         )
 
-        ax.tick_params(colors="#c0caf5", labelsize=8, left=True, bottom=True)
+        ax.tick_params(colors=text_col, labelsize=8, left=True, bottom=True)
         title_suffix = f" · {range_type.upper()}"
         if highlight_category is not None:
             cat_name = CATEGORY_INFO.get(highlight_category, {}).get("name", f"Category {highlight_category}")
             title_suffix += f" (Highlighting: {cat_name})"
-        ax.set_title(f"Mnemosyne Heatmap{title_suffix}", color="#c0caf5", fontsize=14, pad=12, weight="bold")
-        ax.set_xlabel("Time Block (30-min)", color="#a9b1d6", fontsize=10, labelpad=8)
-        ax.set_ylabel("Date", color="#a9b1d6", fontsize=10, labelpad=8)
+        ax.set_title(f"Mnemosyne Heatmap{title_suffix}", color=text_col, fontsize=14, pad=12, weight="bold")
+        ax.set_xlabel("Time Block (30-min)", color=subtext_col, fontsize=10, labelpad=8)
+        ax.set_ylabel("Date", color=subtext_col, fontsize=10, labelpad=8)
 
         # X-axis ticks every 2 hours
         x_ticks = list(range(0, 48, 4))
@@ -873,14 +927,16 @@ def get_stats(
 def get_heatmap(
     range: str = Query("all", pattern=r"^(7d|14d|30d|90d|all)$"),
     category: Optional[int] = Query(None),
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    theme: str = Query("tokyo-night")
 ):
-    # If dynamic range or category isolation is requested:
-    if range != "all" or category is not None:
+    # If dynamic range, category isolation, or custom theme is requested:
+    if range != "all" or category is not None or theme != "tokyo-night":
         png_bytes = heatmap_gen.generate_scoped_heatmap_bytes(
             range_type=range,
             highlight_category=category,
-            reference_date=date
+            reference_date=date,
+            theme=theme
         )
         if png_bytes:
             return Response(
@@ -888,11 +944,12 @@ def get_heatmap(
                 media_type="image/png",
                 headers={
                     "Cache-Control": "no-cache, must-revalidate",
-                    "X-Heatmap-Scoped": "true"
+                    "X-Heatmap-Scoped": "true",
+                    "X-Heatmap-Theme": theme
                 }
             )
 
-    # Default full year view
+    # Default full year view with default tokyo-night theme
     if not os.path.exists(HEATMAP_PATH):
         heatmap_gen._generate_png()
     if os.path.exists(HEATMAP_PATH):
@@ -901,7 +958,8 @@ def get_heatmap(
             media_type="image/png",
             headers={
                 "Cache-Control": "no-cache, must-revalidate",
-                "X-Heatmap-Version": str(heatmap_gen.version)
+                "X-Heatmap-Version": str(heatmap_gen.version),
+                "X-Heatmap-Theme": "tokyo-night"
             }
         )
     raise HTTPException(status_code=404, detail="Heatmap could not be generated yet.")
