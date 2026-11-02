@@ -80,6 +80,48 @@ Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunc
 
 ---
 
+## 🖥️ Workspace Panes & Features
+
+### 1. 📊 The 4-Pane Workspace
+- **Pane 1: Weekly Spreadsheet Matrix:** 7-column spreadsheet view (Monday → Sunday) for recurring college classes and timetable overview. In-cell editing with instant auto-save.
+- **Pane 2: Scoped Longitudinal Heatmap:** Timeframe scopes (`7d`, `14d`, `30d`, `90d`, `All Time`) and Category Isolation focus mode (click any category in legend to dim non-selected blocks).
+- **Pane 3: Last Week Inspector:** Side-by-side comparison between today and 7 days ago, with single-block duplicate button and full-day auto-fill.
+- **Pane 4: Time Breakdown & Stats:** Category allocation progress bars, coverage percentage, and top activity tags.
+
+### 2. ⚡ Speed & Flow Tools
+- **⏱️ Live "Now" Indicator:** Glowing border and "NOW" badge on today's active 30-minute block, with a `[⏱️ Now]` jump button that smoothly centers your timeline.
+- **⚡ Quick-Tap Tags Bar:** One-tap pill strip right above the timeline showing your top frequent tags for rapid logging without typing.
+- **✨ Smart Autocomplete:** Dropdown suggests tags with category colors as you type, with context-aware "Same time last week" suggestions on `Tab` or `Enter`.
+- **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
+
+### 3. 🎨 6 VS Code Color Themes
+Switch dynamically from the header dropdown; preference is persisted in browser storage and coordinates Seaborn heatmap re-rendering:
+1. **Tokyo Night Dark** (Default)
+2. **Ayu Dark (Lighter)**
+3. **Abyss**
+4. **Black Ocean (OLED Pitch Black)**
+5. **GitHub Dark Default**
+6. **Catppuccin Mocha**
+
+### 4. ⌨️ Keyboard Shortcuts
+Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet:
+| Key | Action |
+|:---:|:---|
+| <kbd>t</kbd> | Jump to Today |
+| <kbd>n</kbd> | Jump to Current 30-min block (Now) |
+| <kbd>1</kbd> – <kbd>4</kbd> | Switch Workspace Panes (Weekly, Heatmap, Last Week, Stats) |
+| <kbd>j</kbd> / <kbd>k</kbd> | Move down/up time blocks |
+| <kbd>h</kbd> / <kbd>l</kbd> | Move previous / next day |
+| <kbd>Enter</kbd> | Edit focused block |
+| <kbd>/</kbd> | Open Search & Query Engine |
+| <kbd>?</kbd> | Toggle Keyboard Shortcuts Guide |
+| <kbd>Esc</kbd> | Dismiss modals, autocomplete, or clear selection |
+
+### 5. 📱 Titan Mobile PWA (Add to Home Screen)
+Includes `manifest.json`, vector icons, and an offline service worker. When opened on mobile (Titan via LAN or Tailscale), tap **Add to Home Screen** in Chrome/Safari to launch as a full-screen, native-feeling app without browser toolbars.
+
+---
+
 ## 📂 Project Structure
 
 ```
