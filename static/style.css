@@ -1023,6 +1023,41 @@ body {
   padding: 2px 6px;
 }
 
+/* Weekly Grid View Selector (Mon-Sun, Sun-Sat, Rolling 7d, 3d Focus) */
+.grid-view-selector {
+  display: flex;
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.grid-view-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.grid-view-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.grid-view-btn.active {
+  background: var(--accent-blue);
+  color: var(--bg-main);
+  font-weight: 600;
+}
+
 .weekly-spreadsheet-wrapper {
   flex: 1;
   overflow: auto;
@@ -1871,6 +1906,167 @@ body {
 .app-toast.show {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* ==========================================================================
+   Unfilled Cells & Indicators
+   ========================================================================== */
+.weekly-cell:not(.filled) .weekly-cat-dot {
+  display: none;
+}
+
+.weekly-cell:not(.filled) {
+  border-left: none !important;
+}
+
+.block-cat-indicator.empty-indicator {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ==========================================================================
+   macOS Frosted Glass Wallpaper System
+   ========================================================================== */
+body.has-custom-wallpaper {
+  background-image: var(--wallpaper-url);
+  background-size: cover;
+  background-position: center center;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+/* Glass Panels with dynamic blur and opacity custom properties */
+body.has-custom-wallpaper .app-header,
+body.has-custom-wallpaper .timeline-column,
+body.has-custom-wallpaper .workspace-column,
+body.has-custom-wallpaper .column-header,
+body.has-custom-wallpaper .workspace-tabs-header,
+body.has-custom-wallpaper .pane-subbar,
+body.has-custom-wallpaper .stats-section,
+body.has-custom-wallpaper .metric-card,
+body.has-custom-wallpaper .modal-card,
+body.has-custom-wallpaper .batch-bar,
+body.has-custom-wallpaper .quick-tags-bar,
+body.has-custom-wallpaper .autocomplete-dropdown {
+  background-color: rgba(18, 22, 34, var(--glass-opacity, 0.65)) !important;
+  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+body.has-custom-wallpaper .block-row {
+  background: rgba(24, 30, 46, calc(var(--glass-opacity, 0.65) * 0.85)) !important;
+  backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.6));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.6));
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+body.has-custom-wallpaper .block-row:hover {
+  background: rgba(36, 44, 68, calc(var(--glass-opacity, 0.65) * 1.1)) !important;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+body.has-custom-wallpaper .weekly-table td,
+body.has-custom-wallpaper .weekly-table th {
+  background-color: rgba(20, 25, 38, calc(var(--glass-opacity, 0.65) * 0.9)) !important;
+  backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.5));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.5));
+}
+
+body.has-custom-wallpaper .weekly-table th.time-col-header,
+body.has-custom-wallpaper .weekly-table td.time-cell {
+  background-color: rgba(16, 20, 32, calc(var(--glass-opacity, 0.65) * 0.98)) !important;
+}
+
+body.has-custom-wallpaper .weekly-spreadsheet-wrapper,
+body.has-custom-wallpaper .heatmap-viewport,
+body.has-custom-wallpaper .lastweek-comparison-wrapper {
+  background: transparent !important;
+}
+
+/* Wallpaper Modal Controls */
+.wallpaper-modal-card {
+  max-width: 500px;
+  width: 90%;
+}
+
+.wallpaper-settings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.wallpaper-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 16px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-card);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: center;
+}
+
+.wallpaper-dropzone:hover {
+  border-color: var(--accent-cyan);
+  background: var(--bg-hover);
+}
+
+.dropzone-icon {
+  font-size: 30px;
+}
+
+.dropzone-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.wallpaper-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.control-label-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.slider-val {
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+.glass-slider {
+  width: 100%;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.wallpaper-action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 /* ==========================================================================

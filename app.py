@@ -29,7 +29,8 @@ HEATMAP_PATH = os.path.join(STATIC_DIR, "heatmap.png")
 TAG_REGEX = re.compile(r'#([a-zA-Z0-9_&]+)')
 
 CATEGORY_INFO = {
-    -1: {"name": "Unmatched", "color": "#ff0000", "description": "Unmatched / Error"},
+    -2: {"name": "Unfilled", "color": "#16161e", "description": "Empty / Unfilled Block"},
+    -1: {"name": "Unmatched", "color": "#565f89", "description": "General / Uncategorized Entry"},
      0: {"name": "Sleep", "color": "#1a237e", "description": "Sleep, nap, rested"},
      1: {"name": "Study", "color": "#e65100", "description": "Academics, prep, self-study"},
      2: {"name": "School", "color": "#fbc02d", "description": "Classes, exams, college, SNU"},
@@ -141,10 +142,10 @@ STANDARD_TIME_LABELS = [get_standard_time_label(i) for i in range(48)]
 def parse_entry(entry: str) -> Tuple[int, str]:
     """Parse text entry into primary category code and semicolon-delimited tags."""
     if not entry or not entry.strip():
-        return -1, ""
+        return -2, ""  # -2 = Unfilled / Empty Block
     tags = [m.lower() for m in TAG_REGEX.findall(entry)]
     if not tags:
-        return -1, ""
+        return -1, ""  # -1 = General text with no recognized tag
     first_tag = tags[0]
     primary_code = TAG_TO_CATEGORY.get(first_tag, -1)
     return primary_code, ";".join(tags)
@@ -163,9 +164,13 @@ class DataEngine:
             self.df = pd.read_csv(self.csv_path)
             self.df = self.df.dropna(subset=["date", "block_index"])
             self.df["block_index"] = self.df["block_index"].astype(int)
-            self.df["primary_category_code"] = self.df["primary_category_code"].fillna(-1).astype(int)
             self.df["entry"] = self.df["entry"].fillna("")
             self.df["all_tags_array"] = self.df["all_tags_array"].fillna("")
+            
+            # Identify empty entries and map them to -2 (unfilled)
+            empty_mask = self.df["entry"].astype(str).str.strip() == ""
+            self.df["primary_category_code"] = self.df["primary_category_code"].fillna(-2).astype(int)
+            self.df.loc[empty_mask, "primary_category_code"] = -2
         else:
             self.df = pd.DataFrame(columns=[
                 "date", "block_index", "time_label", "entry", "primary_category_code", "all_tags_array"
@@ -195,7 +200,7 @@ class DataEngine:
                     "block_index": i,
                     "time_label": STANDARD_TIME_LABELS[i],
                     "entry": "",
-                    "primary_category_code": -1,
+                    "primary_category_code": -2,
                     "all_tags": []
                 })
         return result
@@ -277,15 +282,32 @@ class DataEngine:
             "results": records
         }
 
-    def get_week_matrix(self, date_str: str) -> dict:
+    def get_week_matrix(self, date_str: str, view_mode: str = "calendar") -> dict:
         try:
             dt = datetime.date.fromisoformat(date_str)
         except Exception:
             dt = datetime.date.today()
-        monday = dt - datetime.timedelta(days=dt.weekday())
+
+        date_list: List[datetime.date] = []
+        if view_mode == "sunday":
+            # Traditional week starting on Sunday (Sunday -> Saturday)
+            # Python weekday(): Mon=0..Sun=6. Sunday diff: (dt.weekday() + 1) % 7
+            days_since_sunday = (dt.weekday() + 1) % 7
+            sunday = dt - datetime.timedelta(days=days_since_sunday)
+            date_list = [sunday + datetime.timedelta(days=i) for i in range(7)]
+        elif view_mode == "rolling7":
+            # 7 continuous days starting from selected date / today
+            date_list = [dt + datetime.timedelta(days=i) for i in range(7)]
+        elif view_mode == "days3":
+            # 3-day focused triad starting from selected date / today
+            date_list = [dt + datetime.timedelta(days=i) for i in range(3)]
+        else:
+            # Default "calendar": Monday -> Sunday
+            monday = dt - datetime.timedelta(days=dt.weekday())
+            date_list = [monday + datetime.timedelta(days=i) for i in range(7)]
+
         days_data = []
-        for i in range(7):
-            d_dt = monday + datetime.timedelta(days=i)
+        for d_dt in date_list:
             d_str = d_dt.isoformat()
             blocks = self.get_blocks_for_date(d_str)
             filled_count = len([b for b in blocks if b["entry"] and b["entry"].strip()])
@@ -298,9 +320,13 @@ class DataEngine:
                 "total_hours": filled_count * 0.5,
                 "blocks": blocks
             })
+
+        range_label = f"{date_list[0].strftime('%b %d')} → {date_list[-1].strftime('%b %d, %Y')}"
         return {
-            "week_start": monday.isoformat(),
-            "week_end": (monday + datetime.timedelta(days=6)).isoformat(),
+            "view_mode": view_mode,
+            "range_label": range_label,
+            "week_start": date_list[0].isoformat(),
+            "week_end": date_list[-1].isoformat(),
             "target_date": date_str,
             "days": days_data
         }
@@ -349,11 +375,11 @@ class DataEngine:
         return results
 
     def get_suggestions(self, date_str: Optional[str] = None, block_index: Optional[int] = None, q: Optional[str] = None) -> dict:
-        clean_q = (q or "").strip().lower()
-        if clean_q.startswith("#"):
-            clean_q = clean_q[1:]
+        raw_q = (q or "").strip()
+        is_explicit_tag_query = raw_q.startswith("#")
+        clean_q = raw_q[1:].lower() if is_explicit_tag_query else raw_q.lower()
 
-        # 1. Matching tags with counts and categories
+        # 1. Matching tags with prefix priority (e.g. #w matches #walk, #writing before #news)
         all_tags_series = self.df["all_tags_array"].dropna().astype(str)
         tag_list = []
         for s in all_tags_series:
@@ -361,26 +387,35 @@ class DataEngine:
                 tag_list.extend(s.split(";"))
         tag_counts = collections.Counter(tag_list)
 
-        matching_tags = []
+        prefix_matches = []
+        other_matches = []
         for tag, count in tag_counts.most_common():
-            if not clean_q or clean_q in tag:
-                cat_code = TAG_TO_CATEGORY.get(tag, -1)
-                cat_info = CATEGORY_INFO.get(cat_code, CATEGORY_INFO[-1])
-                matching_tags.append({
-                    "tag": tag,
-                    "count": count,
-                    "category_code": cat_code,
-                    "category_name": cat_info["name"],
-                    "color": cat_info["color"]
-                })
-            if len(matching_tags) >= 25:
+            cat_code = TAG_TO_CATEGORY.get(tag, -1)
+            cat_info = CATEGORY_INFO.get(cat_code, CATEGORY_INFO[-1])
+            item = {
+                "tag": tag,
+                "count": count,
+                "category_code": cat_code,
+                "category_name": cat_info["name"],
+                "color": cat_info["color"]
+            }
+            if not clean_q:
+                prefix_matches.append(item)
+            elif tag.startswith(clean_q):
+                prefix_matches.append(item)
+            elif clean_q in tag:
+                other_matches.append(item)
+            if len(prefix_matches) + len(other_matches) >= 30:
                 break
 
+        matching_tags = (prefix_matches + other_matches)[:25]
+
         # 2. Context-aware historical suggestion for this exact time block (e.g. last Monday at 10:00 AM)
+        # Note: If user is typing an explicit hashtag (e.g. #w), do NOT show sentence recurrence routines
         recurrence_suggestions = []
         last_week_entry = None
 
-        if date_str and block_index is not None and 0 <= block_index < 48:
+        if not is_explicit_tag_query and date_str and block_index is not None and 0 <= block_index < 48:
             try:
                 curr_dt = datetime.date.fromisoformat(date_str)
                 # Last week at this time:
@@ -388,17 +423,19 @@ class DataEngine:
                 lw_match = self.df[(self.df["date"] == lw_dt.isoformat()) & (self.df["block_index"] == block_index)]
                 if not lw_match.empty and str(lw_match.iloc[0]["entry"]).strip():
                     lw_entry = str(lw_match.iloc[0]["entry"]).strip()
-                    code, tags = parse_entry(lw_entry)
-                    cat_info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
-                    last_week_entry = {
-                        "date": lw_dt.isoformat(),
-                        "time_label": STANDARD_TIME_LABELS[block_index],
-                        "entry": lw_entry,
-                        "category_code": code,
-                        "category_name": cat_info["name"],
-                        "color": cat_info["color"],
-                        "label": f"Same time last {lw_dt.strftime('%a')}"
-                    }
+                    # Only suggest if query is empty OR if the entry matches what user typed
+                    if not clean_q or clean_q in lw_entry.lower() or lw_entry.lower().startswith(clean_q):
+                        code, tags = parse_entry(lw_entry)
+                        cat_info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
+                        last_week_entry = {
+                            "date": lw_dt.isoformat(),
+                            "time_label": STANDARD_TIME_LABELS[block_index],
+                            "entry": lw_entry,
+                            "category_code": code,
+                            "category_name": cat_info["name"],
+                            "color": cat_info["color"],
+                            "label": f"Same time last {lw_dt.strftime('%a')}"
+                        }
 
                 # Historical frequent entries on the same weekday at this block_index:
                 weekday_num = curr_dt.weekday()
@@ -412,6 +449,8 @@ class DataEngine:
                     entry_counts = collections.Counter(valid_entries)
                     for ent, cnt in entry_counts.most_common(5):
                         if last_week_entry and ent == last_week_entry["entry"]:
+                            continue
+                        if clean_q and clean_q not in ent.lower() and not ent.lower().startswith(clean_q):
                             continue
                         code, tags = parse_entry(ent)
                         cat_info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
@@ -628,16 +667,17 @@ class HeatmapGenerator:
             return
 
         pivot_df = df.pivot(index="date", columns="block_index", values="primary_category_code")
-        # Ensure all 48 block columns exist
+        # Ensure all 48 block columns exist (-2 = Unfilled / Blank)
         for i in range(48):
             if i not in pivot_df.columns:
-                pivot_df[i] = -1
+                pivot_df[i] = -2
         pivot_df = pivot_df[sorted(pivot_df.columns)]
         # Sort dates: oldest top, newest bottom
         pivot_df = pivot_df.sort_index()
 
         mnemosyne_palette = {
-            -1: "#ff0000", # Unmatched / Error (Red)
+            -2: "#1a1b26", # Unfilled / Blank (matches canvas background)
+            -1: "#565f89", # Unmatched text (soft neutral slate, NOT red)
              0: "#1a237e", # Sleep (Deep Blue)
              1: "#e65100", # Study (Dark Orange)
              2: "#fbc02d", # School (Yellow)
@@ -759,11 +799,12 @@ class HeatmapGenerator:
         pivot_df = df.pivot(index="date", columns="block_index", values="primary_category_code")
         for i in range(48):
             if i not in pivot_df.columns:
-                pivot_df[i] = -1
+                pivot_df[i] = -2
         pivot_df = pivot_df[sorted(pivot_df.columns)].sort_index()
 
         mnemosyne_palette = {
-            -1: "#ff0000",
+            -2: bg_col,    # Unfilled / Blank (matches theme canvas background)
+            -1: "#565f89", # Unmatched text (soft neutral slate, NOT red)
              0: "#1a237e",
              1: "#e65100",
              2: "#fbc02d",
@@ -779,7 +820,9 @@ class HeatmapGenerator:
         # If category isolation is enabled, dim others using theme dim color
         palette_to_use = {}
         for k, v in mnemosyne_palette.items():
-            if highlight_category is not None:
+            if k == -2:
+                palette_to_use[k] = bg_col  # Unfilled always remains transparent background
+            elif highlight_category is not None:
                 if k == highlight_category:
                     palette_to_use[k] = v
                 else:
@@ -922,8 +965,11 @@ async def upsert_blocks(payload: BatchUpdateRequest):
     }
 
 @app.get("/api/week")
-def get_week(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
-    return data_engine.get_week_matrix(date)
+def get_week(
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    view: str = Query("calendar", pattern=r"^(calendar|sunday|rolling7|days3)$")
+):
+    return data_engine.get_week_matrix(date, view_mode=view)
 
 @app.get("/api/last-week")
 def get_last_week(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):

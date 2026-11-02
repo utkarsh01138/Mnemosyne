@@ -17,6 +17,15 @@ client = TestClient(app)
 
 class TestMnemosyne(unittest.TestCase):
     def test_parse_entry_cases(self):
+        # Case 0: empty string returns code -2 (unfilled)
+        code, tags = parse_entry("")
+        self.assertEqual(code, -2)
+        self.assertEqual(tags, "")
+
+        code, tags = parse_entry("   ")
+        self.assertEqual(code, -2)
+        self.assertEqual(tags, "")
+
         # Case 1: single tag
         code, tags = parse_entry("Learning C++ #cs")
         self.assertEqual(code, 1)
@@ -126,12 +135,36 @@ class TestMnemosyne(unittest.TestCase):
             self.assertEqual(res.headers.get("x-heatmap-theme"), theme)
 
     def test_week_endpoint(self):
-        res = client.get("/api/week?date=2026-11-02")
+        # Default calendar: Monday -> Sunday
+        res = client.get("/api/week?date=2026-11-02&view=calendar")
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(len(data["days"]), 7)
         self.assertEqual(data["days"][0]["weekday"], "Monday")
         self.assertEqual(len(data["days"][0]["blocks"]), 48)
+
+        # Sunday start: Sunday -> Saturday
+        res_sun = client.get("/api/week?date=2026-11-02&view=sunday")
+        self.assertEqual(res_sun.status_code, 200)
+        data_sun = res_sun.json()
+        self.assertEqual(len(data_sun["days"]), 7)
+        self.assertEqual(data_sun["days"][0]["weekday"], "Sunday")
+
+        # Rolling 7 days from target date
+        res_r7 = client.get("/api/week?date=2026-11-02&view=rolling7")
+        self.assertEqual(res_r7.status_code, 200)
+        data_r7 = res_r7.json()
+        self.assertEqual(len(data_r7["days"]), 7)
+        self.assertEqual(data_r7["days"][0]["date"], "2026-11-02")
+        self.assertEqual(data_r7["days"][-1]["date"], "2026-11-08")
+
+        # 3 Days focused triad
+        res_d3 = client.get("/api/week?date=2026-11-02&view=days3")
+        self.assertEqual(res_d3.status_code, 200)
+        data_d3 = res_d3.json()
+        self.assertEqual(len(data_d3["days"]), 3)
+        self.assertEqual(data_d3["days"][0]["date"], "2026-11-02")
+        self.assertEqual(data_d3["days"][2]["date"], "2026-11-04")
 
     def test_last_week_endpoint(self):
         res = client.get("/api/last-week?date=2026-11-02")
@@ -148,6 +181,24 @@ class TestMnemosyne(unittest.TestCase):
         data = res.json()
         self.assertIn("matching_tags", data)
         self.assertGreater(len(data["matching_tags"]), 0)
+
+    def test_suggestions_hashtag_query(self):
+        # Query with explicit #w should return matching tags starting with 'w'
+        # and recurrence suggestions should be empty
+        res = client.get("/api/suggestions?date=2026-11-02&block_index=16&q=%23w")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("matching_tags", data)
+        self.assertEqual(data.get("recurrence_suggestions"), [])
+        self.assertIsNone(data.get("last_week_entry"))
+
+    def test_suggestions_mismatched_query_stops_suggesting(self):
+        # Query that does not match last week or routines should not suggest them
+        res = client.get("/api/suggestions?date=2026-11-02&block_index=16&q=xyzNonExistentQuery999")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data.get("recurrence_suggestions"), [])
+        self.assertIsNone(data.get("last_week_entry"))
 
     def test_stats_endpoint(self):
         res = client.get("/api/stats?date=2026-11-02&range=week")

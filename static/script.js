@@ -36,6 +36,7 @@
   let activePaneId = 'pane-weekly';
   let weeklyTargetDate = '';
   let weeklyData = null;
+  let gridHorizonView = localStorage.getItem('mnemosyne_grid_view') || 'calendar';
   let heatmapRange = '30d';
   let heatmapCategoryFilter = null;
   let activeStatRange = 'week';
@@ -149,6 +150,19 @@
   const statSearchBlocks = document.getElementById('stat-search-blocks');
   const statSearchDays = document.getElementById('stat-search-days');
   const analyticsResults = document.getElementById('analytics-results');
+
+  // Wallpaper & Glass Modal Elements
+  const btnOpenWallpaper = document.getElementById('btn-open-wallpaper');
+  const wallpaperModal = document.getElementById('wallpaper-modal');
+  const btnCloseWallpaper = document.getElementById('btn-close-wallpaper');
+  const wallpaperFileInput = document.getElementById('wallpaper-file-input');
+  const wallpaperDropzoneTitle = document.getElementById('wallpaper-dropzone-title');
+  const wallpaperControls = document.getElementById('wallpaper-controls');
+  const wallpaperBlurSlider = document.getElementById('wallpaper-blur-slider');
+  const blurVal = document.getElementById('blur-val');
+  const wallpaperOpacitySlider = document.getElementById('wallpaper-opacity-slider');
+  const opacityVal = document.getElementById('opacity-val');
+  const btnRemoveWallpaper = document.getElementById('btn-remove-wallpaper');
 
   // --- Helper Date & UI Utilities ---
   function getLocalDateString(d = new Date()) {
@@ -409,9 +423,12 @@
 
     dayBlocks.forEach((block, idx) => {
       originalValues.set(idx, block.entry || '');
-      if (block.entry && block.entry.trim()) filledCount++;
+      const isFilled = !!(block.entry && block.entry.trim());
+      if (isFilled) filledCount++;
 
-      const cat = categoryInfo[block.primary_category_code] || MNEMOSYNE_PALETTE[block.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+      const cat = isFilled
+        ? (categoryInfo[block.primary_category_code] || MNEMOSYNE_PALETTE[block.primary_category_code] || MNEMOSYNE_PALETTE['-1'])
+        : null;
 
       const row = document.createElement('div');
       row.className = 'block-row';
@@ -433,8 +450,14 @@
       const catIndicator = document.createElement('div');
       catIndicator.className = 'block-cat-indicator';
       catIndicator.id = `block-cat-${idx}`;
-      catIndicator.style.backgroundColor = cat.color;
-      catIndicator.title = `${cat.name} (Code ${block.primary_category_code})`;
+      if (isFilled && cat) {
+        catIndicator.style.backgroundColor = cat.color;
+        catIndicator.title = `${cat.name} (Code ${block.primary_category_code})`;
+      } else {
+        catIndicator.classList.add('empty-indicator');
+        catIndicator.style.backgroundColor = 'transparent';
+        catIndicator.title = 'Unfilled block';
+      }
 
       // Input wrap
       const inputWrap = document.createElement('div');
@@ -584,11 +607,21 @@
         dayBlocks[idx] = updated;
 
         // Update block UI
-        const cat = categoryInfo[updated.primary_category_code] || MNEMOSYNE_PALETTE[updated.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+        const isFilled = !!(updated.entry && updated.entry.trim());
+        const cat = isFilled
+          ? (categoryInfo[updated.primary_category_code] || MNEMOSYNE_PALETTE[updated.primary_category_code] || MNEMOSYNE_PALETTE['-1'])
+          : null;
         const catEl = document.getElementById(`block-cat-${idx}`);
         if (catEl) {
-          catEl.style.backgroundColor = cat.color;
-          catEl.title = `${cat.name} (Code ${updated.primary_category_code})`;
+          if (isFilled && cat) {
+            catEl.classList.remove('empty-indicator');
+            catEl.style.backgroundColor = cat.color;
+            catEl.title = `${cat.name} (Code ${updated.primary_category_code})`;
+          } else {
+            catEl.classList.add('empty-indicator');
+            catEl.style.backgroundColor = 'transparent';
+            catEl.title = 'Unfilled block';
+          }
         }
 
         const tagsEl = document.getElementById(`block-tags-${idx}`);
@@ -739,10 +772,20 @@
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         navigateAutocomplete(-1);
-      } else if (e.key === 'Tab' || e.key === 'Enter') {
+      } else if (e.key === 'Tab') {
         if (selectedAcIndex >= 0 && selectedAcIndex < acItems.length) {
           e.preventDefault();
           selectAutocompleteItem(acItems[selectedAcIndex]);
+        } else if (selectedAcIndex === -1 && acItems.length > 0) {
+          e.preventDefault();
+          selectAutocompleteItem(acItems[0]);
+        }
+      } else if (e.key === 'Enter') {
+        if (selectedAcIndex >= 0 && selectedAcIndex < acItems.length) {
+          e.preventDefault();
+          selectAutocompleteItem(acItems[selectedAcIndex]);
+        } else {
+          hideAutocomplete();
         }
       } else if (e.key === 'Escape') {
         hideAutocomplete();
@@ -765,32 +808,38 @@
       if (!activeInputEl) return;
       const val = activeInputEl.value;
 
-      // Extract current word or tag
+      // Extract current word or tag around cursor
       const cursor = activeInputEl.selectionStart || val.length;
       const textBefore = val.slice(0, cursor);
-      const match = textBefore.match(/#?([a-zA-Z0-9_&]*)$/);
-      const query = match ? match[1] : '';
+      const tagMatch = textBefore.match(/(#[a-zA-Z0-9_&]*)$/);
+
+      let query = '';
+      if (tagMatch) {
+        query = tagMatch[1]; // Includes '#' prefix so backend knows it's a tag query
+      } else {
+        query = val.trim();
+      }
 
       try {
         const url = `/api/suggestions?date=${encodeURIComponent(activeInputDate || currentDate)}&block_index=${activeInputIndex !== null ? activeInputIndex : ''}&q=${encodeURIComponent(query)}`;
         const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();
-        renderAutocomplete(data, query);
+        renderAutocomplete(data, query, !!tagMatch);
       } catch (err) {
         console.warn('Autocomplete fetch failed:', err);
       }
     }, 120);
   }
 
-  function renderAutocomplete(data, query) {
+  function renderAutocomplete(data, query, isTagTyping = false) {
     if (!activeInputEl) return;
 
     acItems = [];
     autocompleteDropdown.innerHTML = '';
 
-    const hasLastWeek = !!data.last_week_entry;
-    const hasRecurrence = data.recurrence_suggestions && data.recurrence_suggestions.length > 0;
+    const hasLastWeek = !isTagTyping && !!data.last_week_entry;
+    const hasRecurrence = !isTagTyping && data.recurrence_suggestions && data.recurrence_suggestions.length > 0;
     const hasTags = data.matching_tags && data.matching_tags.length > 0;
 
     if (!hasLastWeek && !hasRecurrence && !hasTags) {
@@ -832,7 +881,7 @@
     if (hasTags) {
       const secHeader = document.createElement('div');
       secHeader.className = 'ac-section-header';
-      secHeader.textContent = '🏷️ Matching Tags';
+      secHeader.textContent = isTagTyping ? '🏷️ Tag Suggestions' : '🏷️ Matching Tags';
       autocompleteDropdown.appendChild(secHeader);
 
       data.matching_tags.slice(0, 10).forEach(tagItem => {
@@ -850,7 +899,7 @@
     autocompleteDropdown.style.minWidth = `${Math.max(260, rect.width)}px`;
     autocompleteDropdown.classList.remove('hidden');
 
-    selectedAcIndex = 0;
+    selectedAcIndex = -1;
     highlightAcItem(selectedAcIndex);
   }
 
@@ -913,7 +962,7 @@
       const cursor = activeInputEl.selectionStart || cur.length;
       const textBefore = cur.slice(0, cursor);
       const textAfter = cur.slice(cursor);
-      const replaced = textBefore.replace(/#?([a-zA-Z0-9_&]*)$/, `#${item.tag} `);
+      const replaced = textBefore.replace(/(?:#)?[a-zA-Z0-9_&]*$/, `#${item.tag} `);
       activeInputEl.value = replaced + textAfter;
       activeInputEl.focus();
       activeInputEl.setSelectionRange(replaced.length, replaced.length);
@@ -963,7 +1012,7 @@
   async function loadWeeklySpreadsheet(dateStr) {
     weeklyTargetDate = dateStr;
     try {
-      const res = await fetch(`/api/week?date=${encodeURIComponent(dateStr)}`);
+      const res = await fetch(`/api/week?date=${encodeURIComponent(dateStr)}&view=${encodeURIComponent(gridHorizonView)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       weeklyData = await res.json();
       renderWeeklySpreadsheet();
@@ -975,7 +1024,7 @@
   function renderWeeklySpreadsheet() {
     if (!weeklyData || !weeklyData.days) return;
 
-    weeklyRangeLabel.textContent = `Week: ${weeklyData.week_start} → ${weeklyData.week_end}`;
+    weeklyRangeLabel.textContent = weeklyData.range_label || `Range: ${weeklyData.week_start} → ${weeklyData.week_end}`;
 
     // 1. Build Header Row
     weeklyTableHeaderRow.innerHTML = '<th class="time-col-header">Time Block</th>';
@@ -1008,7 +1057,7 @@
       timeTd.textContent = timeLabel;
       tr.appendChild(timeTd);
 
-      // 7 Day Cells
+      // Day Cells
       weeklyData.days.forEach(day => {
         const block = day.blocks[blockIdx];
         const td = document.createElement('td');
@@ -1016,10 +1065,17 @@
         cell.className = 'weekly-cell';
         cell.id = `weekly-cell-${day.date}-${blockIdx}`;
 
-        const cat = categoryInfo[block.primary_category_code] || MNEMOSYNE_PALETTE[block.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
-        if (block.entry && block.entry.trim()) {
+        const isFilled = !!(block.entry && block.entry.trim());
+        const cat = isFilled
+          ? (categoryInfo[block.primary_category_code] || MNEMOSYNE_PALETTE[block.primary_category_code] || MNEMOSYNE_PALETTE['-1'])
+          : null;
+
+        if (isFilled && cat) {
           cell.classList.add('filled');
           cell.style.borderLeft = `3px solid ${cat.color}`;
+        } else {
+          cell.classList.remove('filled');
+          cell.style.borderLeft = 'none';
         }
 
         const content = document.createElement('div');
@@ -1027,7 +1083,12 @@
 
         const dot = document.createElement('span');
         dot.className = 'weekly-cat-dot';
-        dot.style.backgroundColor = cat.color;
+        if (isFilled && cat) {
+          dot.style.display = '';
+          dot.style.backgroundColor = cat.color;
+        } else {
+          dot.style.display = 'none';
+        }
 
         const input = document.createElement('input');
         input.type = 'text';
@@ -1108,19 +1169,28 @@
     const cell = document.getElementById(`weekly-cell-${dateStr}-${blockIdx}`);
     if (!cell) return;
 
-    const cat = categoryInfo[updatedBlock.primary_category_code] || MNEMOSYNE_PALETTE[updatedBlock.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+    const isFilled = !!(updatedBlock.entry && updatedBlock.entry.trim());
+    const cat = isFilled
+      ? (categoryInfo[updatedBlock.primary_category_code] || MNEMOSYNE_PALETTE[updatedBlock.primary_category_code] || MNEMOSYNE_PALETTE['-1'])
+      : null;
     const dot = cell.querySelector('.weekly-cat-dot');
     const input = cell.querySelector('.weekly-input');
 
-    if (dot) dot.style.backgroundColor = cat.color;
     if (input) input.value = updatedBlock.entry || '';
 
-    if (updatedBlock.entry && updatedBlock.entry.trim()) {
+    if (isFilled && cat) {
       cell.classList.add('filled');
       cell.style.borderLeft = `3px solid ${cat.color}`;
+      if (dot) {
+        dot.style.display = '';
+        dot.style.backgroundColor = cat.color;
+      }
     } else {
       cell.classList.remove('filled');
       cell.style.borderLeft = 'none';
+      if (dot) {
+        dot.style.display = 'none';
+      }
     }
   }
 
@@ -1599,16 +1669,30 @@
     btnQuickFillLastWeek.addEventListener('click', copyEntireDayFromLastWeek);
     btnCopyEntireDay.addEventListener('click', copyEntireDayFromLastWeek);
 
+    // Weekly Grid View Selector Buttons
+    const gridViewBtns = document.querySelectorAll('.grid-view-btn');
+    gridViewBtns.forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.gridView === gridHorizonView);
+      btn.addEventListener('click', () => {
+        gridHorizonView = btn.dataset.gridView;
+        localStorage.setItem('mnemosyne_grid_view', gridHorizonView);
+        gridViewBtns.forEach(b => b.classList.toggle('active', b.dataset.gridView === gridHorizonView));
+        loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+      });
+    });
+
     // Weekly Grid Nav
     btnPrevWeek.addEventListener('click', () => {
+      const step = gridHorizonView === 'days3' ? 3 : 7;
       const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
-      const prev = new Date(y, m - 1, d - 7);
+      const prev = new Date(y, m - 1, d - step);
       loadWeeklySpreadsheet(getLocalDateString(prev));
     });
 
     btnNextWeek.addEventListener('click', () => {
+      const step = gridHorizonView === 'days3' ? 3 : 7;
       const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
-      const next = new Date(y, m - 1, d + 7);
+      const next = new Date(y, m - 1, d + step);
       loadWeeklySpreadsheet(getLocalDateString(next));
     });
 
@@ -1753,6 +1837,10 @@
           analyticsModal.classList.add('hidden');
           return;
         }
+        if (wallpaperModal && !wallpaperModal.classList.contains('hidden')) {
+          wallpaperModal.classList.add('hidden');
+          return;
+        }
         clearSelection();
         return;
       }
@@ -1837,12 +1925,149 @@
     });
   }
 
+  // ==========================================================================
+  // macOS Frosted Glass Wallpaper System
+  // ==========================================================================
+  function applyWallpaper(dataUrl, blur = 20, opacity = 65) {
+    document.body.classList.add('has-custom-wallpaper');
+    document.documentElement.style.setProperty('--wallpaper-url', `url("${dataUrl}")`);
+    document.documentElement.style.setProperty('--glass-blur', `${blur}px`);
+    document.documentElement.style.setProperty('--glass-opacity', `${opacity / 100}`);
+
+    if (wallpaperBlurSlider) wallpaperBlurSlider.value = blur;
+    if (blurVal) blurVal.textContent = `${blur}px`;
+    if (wallpaperOpacitySlider) wallpaperOpacitySlider.value = opacity;
+    if (opacityVal) opacityVal.textContent = `${opacity}%`;
+    if (wallpaperControls) wallpaperControls.classList.remove('hidden');
+    if (wallpaperDropzoneTitle) wallpaperDropzoneTitle.textContent = 'Change background image';
+  }
+
+  function removeWallpaper() {
+    try {
+      localStorage.removeItem('mnemosyne_wallpaper');
+    } catch (e) {}
+    document.body.classList.remove('has-custom-wallpaper');
+    document.documentElement.style.removeProperty('--wallpaper-url');
+    document.documentElement.style.removeProperty('--glass-blur');
+    document.documentElement.style.removeProperty('--glass-opacity');
+
+    if (wallpaperControls) wallpaperControls.classList.add('hidden');
+    if (wallpaperDropzoneTitle) wallpaperDropzoneTitle.textContent = 'Click to choose a background image';
+    if (wallpaperFileInput) wallpaperFileInput.value = '';
+    showToast('Wallpaper removed');
+  }
+
+  function initWallpaper() {
+    const savedWallpaper = localStorage.getItem('mnemosyne_wallpaper');
+    const savedBlur = parseInt(localStorage.getItem('mnemosyne_wallpaper_blur') || '20', 10);
+    const savedOpacity = parseInt(localStorage.getItem('mnemosyne_wallpaper_opacity') || '65', 10);
+
+    if (savedWallpaper) {
+      applyWallpaper(savedWallpaper, savedBlur, savedOpacity);
+    }
+
+    if (btnOpenWallpaper && wallpaperModal) {
+      btnOpenWallpaper.addEventListener('click', () => {
+        wallpaperModal.classList.remove('hidden');
+      });
+    }
+
+    if (btnCloseWallpaper && wallpaperModal) {
+      btnCloseWallpaper.addEventListener('click', () => {
+        wallpaperModal.classList.add('hidden');
+      });
+    }
+
+    if (wallpaperModal) {
+      wallpaperModal.addEventListener('click', (e) => {
+        if (e.target === wallpaperModal) {
+          wallpaperModal.classList.add('hidden');
+        }
+      });
+    }
+
+    if (wallpaperFileInput) {
+      wallpaperFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const rawDataUrl = ev.target.result;
+          const img = new Image();
+          img.onload = () => {
+            const maxWidth = 1920;
+            const maxHeight = 1080;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > maxWidth || height > maxHeight) {
+              const ratio = Math.min(maxWidth / width, maxHeight / height);
+              width = Math.round(width * ratio);
+              height = Math.round(height * ratio);
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            try {
+              localStorage.setItem('mnemosyne_wallpaper', compressedDataUrl);
+              const currentBlur = parseInt(wallpaperBlurSlider ? wallpaperBlurSlider.value : '20', 10);
+              const currentOpacity = parseInt(wallpaperOpacitySlider ? wallpaperOpacitySlider.value : '65', 10);
+              applyWallpaper(compressedDataUrl, currentBlur, currentOpacity);
+              showToast('✨ macOS Frosted Glass Wallpaper Applied!');
+            } catch (storageErr) {
+              console.warn('Storage quota exceeded, trying lower quality:', storageErr);
+              try {
+                const lowerQualityUrl = canvas.toDataURL('image/jpeg', 0.65);
+                localStorage.setItem('mnemosyne_wallpaper', lowerQualityUrl);
+                applyWallpaper(lowerQualityUrl, 20, 65);
+                showToast('✨ Wallpaper Applied!');
+              } catch (err2) {
+                alert('Could not save wallpaper to local storage: image is too large for storage.');
+              }
+            }
+          };
+          img.src = rawDataUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    if (wallpaperBlurSlider) {
+      wallpaperBlurSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (blurVal) blurVal.textContent = `${val}px`;
+        document.documentElement.style.setProperty('--glass-blur', `${val}px`);
+        localStorage.setItem('mnemosyne_wallpaper_blur', val);
+      });
+    }
+
+    if (wallpaperOpacitySlider) {
+      wallpaperOpacitySlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (opacityVal) opacityVal.textContent = `${val}%`;
+        document.documentElement.style.setProperty('--glass-opacity', `${val / 100}`);
+        localStorage.setItem('mnemosyne_wallpaper_opacity', val);
+      });
+    }
+
+    if (btnRemoveWallpaper) {
+      btnRemoveWallpaper.addEventListener('click', removeWallpaper);
+    }
+  }
+
   // --- Initializer ---
   async function init() {
     // Immediately apply saved or default theme
     applyTheme(currentTheme);
 
     initEvents();
+    initWallpaper();
     initWorkspaceTabs();
     await loadCategories();
     await loadQuickTags();

@@ -82,6 +82,12 @@
         <span class="icon">⌨️</span>
       </button>
 
+      <!-- Custom Wallpaper Trigger -->
+      <button id="btn-open-wallpaper" class="tool-btn" title="Set Custom Wallpaper & macOS Frosted Glass">
+        <span class="icon">🖼️</span>
+        <span class="btn-label">Wallpaper</span>
+      </button>
+
       <!-- Save Status Pill -->
       <div id="save-status-pill" class="status-pill status-saved" title="Auto-save status">
         <span class="status-dot"></span>
@@ -168,10 +174,16 @@
       <div class="workspace-pane active" id="pane-weekly">
         <div class="pane-subbar">
           <div class="subbar-nav">
-            <button id="btn-prev-week" class="nav-btn small-btn">◀ Prev Week</button>
+            <button id="btn-prev-week" class="nav-btn small-btn">◀ Prev</button>
             <span id="weekly-range-label" class="weekly-range-badge">Week of ...</span>
-            <button id="btn-current-week" class="nav-btn small-btn today-btn">This Week</button>
-            <button id="btn-next-week" class="nav-btn small-btn">Next Week ▶</button>
+            <button id="btn-current-week" class="nav-btn small-btn today-btn">Today</button>
+            <button id="btn-next-week" class="nav-btn small-btn">Next ▶</button>
+          </div>
+          <div class="grid-view-selector" id="grid-view-selector">
+            <button class="grid-view-btn active" data-grid-view="calendar" title="Calendar Week (Monday → Sunday)">Mon–Sun</button>
+            <button class="grid-view-btn" data-grid-view="sunday" title="Calendar Week (Sunday → Saturday)">Sun–Sat</button>
+            <button class="grid-view-btn" data-grid-view="rolling7" title="7 continuous days from selected date">7 Days</button>
+            <button class="grid-view-btn" data-grid-view="days3" title="3-day focused view">3 Days</button>
           </div>
           <div class="subbar-tools">
             <span class="pane-hint">Click any cell to edit or jump timeline</span>
@@ -451,6 +463,54 @@
             <div class="shortcut-row">
               <span class="shortcut-desc">Show this Shortcuts guide</span>
               <kbd class="key-badge">?</kbd>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wallpaper & Glass Customizer Modal -->
+  <div id="wallpaper-modal" class="modal-backdrop hidden">
+    <div class="modal-card wallpaper-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>Custom Wallpaper & Frosted Glass</h3>
+          <p>Personalize your workspace with macOS-style frosted glass</p>
+        </div>
+        <button id="btn-close-wallpaper" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="wallpaper-settings-grid">
+          <div class="wallpaper-upload-section">
+            <label class="wallpaper-dropzone" for="wallpaper-file-input">
+              <span class="dropzone-icon">🖼️</span>
+              <strong id="wallpaper-dropzone-title">Click to choose a background image</strong>
+              <span class="dropzone-hint">Supports PNG, JPG, WEBP. Saved locally in browser memory.</span>
+            </label>
+            <input type="file" id="wallpaper-file-input" accept="image/*" class="hidden-file-input">
+          </div>
+
+          <div id="wallpaper-controls" class="wallpaper-controls hidden">
+            <div class="control-row">
+              <div class="control-label-row">
+                <label for="wallpaper-blur-slider">Frosted Glass Blur</label>
+                <span id="blur-val" class="slider-val">20px</span>
+              </div>
+              <input type="range" id="wallpaper-blur-slider" min="0" max="40" value="20" class="glass-slider">
+            </div>
+
+            <div class="control-row">
+              <div class="control-label-row">
+                <label for="wallpaper-opacity-slider">Glass Panel Tint</label>
+                <span id="opacity-val" class="slider-val">65%</span>
+              </div>
+              <input type="range" id="wallpaper-opacity-slider" min="20" max="95" value="65" class="glass-slider">
+            </div>
+
+            <div class="wallpaper-action-buttons">
+              <button id="btn-remove-wallpaper" class="batch-btn cancel-btn">Remove Wallpaper</button>
             </div>
           </div>
         </div>
