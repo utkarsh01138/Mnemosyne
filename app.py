@@ -327,6 +327,27 @@ class DataEngine:
             "two_weeks_blocks": two_weeks_blocks
         }
 
+    def get_top_tags(self, limit: int = 10) -> List[dict]:
+        all_tags_series = self.df["all_tags_array"].dropna().astype(str)
+        tag_list = []
+        for s in all_tags_series:
+            if s:
+                tag_list.extend(s.split(";"))
+        tag_counts = collections.Counter(tag_list)
+        
+        results = []
+        for tag, count in tag_counts.most_common(limit):
+            code = TAG_TO_CATEGORY.get(tag, -1)
+            cat_info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
+            results.append({
+                "tag": tag,
+                "count": count,
+                "category_code": code,
+                "category_name": cat_info["name"],
+                "color": cat_info["color"]
+            })
+        return results
+
     def get_suggestions(self, date_str: Optional[str] = None, block_index: Optional[int] = None, q: Optional[str] = None) -> dict:
         clean_q = (q or "").strip().lower()
         if clean_q.startswith("#"):
@@ -993,6 +1014,12 @@ def get_categories():
     return {
         "categories": CATEGORY_INFO,
         "tags_mapping_sample": {k: v for i, (k, v) in enumerate(TAG_TO_CATEGORY.items()) if i < 30}
+    }
+
+@app.get("/api/top-tags")
+def get_top_tags(limit: int = Query(10, ge=1, le=50)):
+    return {
+        "tags": data_engine.get_top_tags(limit=limit)
     }
 
 @app.get("/analytics/search")

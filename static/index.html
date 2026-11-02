@@ -4,6 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mnemosyne v2 | Personal Time Tracker</title>
+  
+  <!-- PWA & Mobile Meta Tags -->
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <meta name="theme-color" content="#1a1b26">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mnemosyne">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -29,8 +39,11 @@
         <input type="date" id="date-input" aria-label="Selected Date">
         <span id="date-weekday-label" class="weekday-label">Monday</span>
       </div>
-      <button id="btn-today" class="nav-btn today-btn" title="Jump to Today">
+      <button id="btn-today" class="nav-btn today-btn" title="Jump to Today (Hotkey: t)">
         Today
+      </button>
+      <button id="btn-now" class="nav-btn now-btn" title="Jump to Current 30-min Block (Hotkey: n)">
+        <span class="icon">⏱️</span> Now
       </button>
       <button id="btn-next-day" class="nav-btn" title="Next Day">
         Next Day <span class="icon">▶</span>
@@ -59,9 +72,14 @@
       </div>
 
       <!-- Analytics Search Modal Trigger -->
-      <button id="btn-open-analytics" class="tool-btn" title="Search & Query Engine">
+      <button id="btn-open-analytics" class="tool-btn" title="Search & Query Engine (Hotkey: /)">
         <span class="icon">🔍</span>
         <span class="btn-label">Search</span>
+      </button>
+
+      <!-- Keyboard Shortcuts Help Trigger -->
+      <button id="btn-open-shortcuts" class="tool-btn" title="Keyboard Shortcuts Reference (Hotkey: ?)">
+        <span class="icon">⌨️</span>
       </button>
 
       <!-- Save Status Pill -->
@@ -109,6 +127,14 @@
           <button id="btn-quick-fill-lastweek" class="tool-btn small-btn" title="Copy full day's activities from same weekday last week">
             <span class="icon">⚡</span> Fill Last Week
           </button>
+        </div>
+      </div>
+
+      <!-- Quick-Tap Frequent Tags Bar -->
+      <div class="quick-tags-bar" id="quick-tags-bar">
+        <span class="quick-tags-label"><span class="icon">⚡</span> Quick:</span>
+        <div class="quick-tags-list" id="quick-tags-list">
+          <span class="quick-tags-loading">Loading tags...</span>
         </div>
       </div>
 
@@ -238,7 +264,15 @@
             <button class="stat-range-btn" data-stat-range="day">Today</button>
             <button class="stat-range-btn" data-stat-range="month">Last 30 Days</button>
           </div>
-          <span id="stats-title-label" class="stats-title-badge">Week Summary</span>
+          <div class="stats-subbar-right">
+            <span id="stats-title-label" class="stats-title-badge">Week Summary</span>
+            <button id="btn-copy-markdown-recap" class="tool-btn small-btn" title="Copy formatted Markdown recap to clipboard">
+              <span class="icon">📋</span> Copy .md
+            </button>
+            <button id="btn-download-markdown-recap" class="tool-btn small-btn" title="Download recap as .md file">
+              <span class="icon">⬇️</span>
+            </button>
+          </div>
         </div>
 
         <div class="stats-dashboard-content">
@@ -338,6 +372,87 @@
         <!-- Analytics Results List -->
         <div class="analytics-results" id="analytics-results">
           <div class="empty-results-msg">Run a search to see matched historical entries</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Cheat-sheet Modal -->
+  <div id="shortcuts-modal" class="modal-backdrop hidden">
+    <div class="modal-card shortcuts-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>Keyboard Shortcuts</h3>
+          <p>Supercharge your daily logging flow</p>
+        </div>
+        <button id="btn-close-shortcuts" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-group">
+            <h4 class="shortcut-group-title">Navigation</h4>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Jump to Today</span>
+              <kbd class="key-badge">t</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Jump to Current Block (Now)</span>
+              <kbd class="key-badge">n</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Previous Day / Next Day</span>
+              <div class="key-combo"><kbd class="key-badge">h</kbd> / <kbd class="key-badge">l</kbd></div>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Move between blocks</span>
+              <div class="key-combo"><kbd class="key-badge">j</kbd> / <kbd class="key-badge">k</kbd> or <kbd class="key-badge">↓</kbd> / <kbd class="key-badge">↑</kbd></div>
+            </div>
+          </div>
+
+          <div class="shortcut-group">
+            <h4 class="shortcut-group-title">Workspace Views</h4>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Weekly Spreadsheet Grid</span>
+              <kbd class="key-badge">1</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Longitudinal Heatmap</span>
+              <kbd class="key-badge">2</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Last Week Comparison</span>
+              <kbd class="key-badge">3</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Time Breakdown & Stats</span>
+              <kbd class="key-badge">4</kbd>
+            </div>
+          </div>
+
+          <div class="shortcut-group">
+            <h4 class="shortcut-group-title">Editing & Search</h4>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Edit focused block</span>
+              <kbd class="key-badge">Enter</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Accept autocomplete tag</span>
+              <div class="key-combo"><kbd class="key-badge">Tab</kbd> or <kbd class="key-badge">Enter</kbd></div>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Open Search / Analytics</span>
+              <kbd class="key-badge">/</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Close modal / Clear selection</span>
+              <kbd class="key-badge">Esc</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Show this Shortcuts guide</span>
+              <kbd class="key-badge">?</kbd>
+            </div>
+          </div>
         </div>
       </div>
     </div>

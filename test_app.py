@@ -156,6 +156,18 @@ class TestMnemosyne(unittest.TestCase):
         self.assertIn("category_breakdown", data)
         self.assertIn("top_tags", data)
 
+    def test_top_tags_endpoint(self):
+        res = client.get("/api/top-tags?limit=8")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("tags", data)
+        self.assertLessEqual(len(data["tags"]), 8)
+        if len(data["tags"]) > 0:
+            first = data["tags"][0]
+            self.assertIn("tag", first)
+            self.assertIn("count", first)
+            self.assertIn("color", first)
+
 if __name__ == "__main__":
     unittest.main()
 

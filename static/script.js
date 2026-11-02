@@ -43,6 +43,13 @@
   // Theme State
   let currentTheme = localStorage.getItem('mnemosyne_theme') || 'tokyo-night';
 
+  // Navigation & Analytics State
+  let activeNavBlockIndex = null;
+  let topTagsCache = [];
+  let currentStatsData = null;
+  let nowTickerTimer = null;
+  let toastTimer = null;
+
   // Autocomplete State
   let activeInputEl = null;
   let activeInputIndex = null;
@@ -62,10 +69,17 @@
   const btnPrevDay = document.getElementById('btn-prev-day');
   const btnNextDay = document.getElementById('btn-next-day');
   const btnToday = document.getElementById('btn-today');
+  const btnNow = document.getElementById('btn-now');
   const btnToggleSelectMode = document.getElementById('btn-toggle-select-mode');
   const btnOpenAnalytics = document.getElementById('btn-open-analytics');
+  const btnOpenShortcuts = document.getElementById('btn-open-shortcuts');
+  const shortcutsModal = document.getElementById('shortcuts-modal');
+  const btnCloseShortcuts = document.getElementById('btn-close-shortcuts');
+  const quickTagsList = document.getElementById('quick-tags-list');
   const themeSelect = document.getElementById('theme-select');
   const btnQuickFillLastWeek = document.getElementById('btn-quick-fill-lastweek');
+  const btnCopyMarkdownRecap = document.getElementById('btn-copy-markdown-recap');
+  const btnDownloadMarkdownRecap = document.getElementById('btn-download-markdown-recap');
   const saveStatusPill = document.getElementById('save-status-pill');
   const saveStatusText = document.getElementById('save-status-text');
   const gitStatusPill = document.getElementById('git-status-pill');
@@ -216,6 +230,150 @@
       opt.textContent = `${code}: ${info.name}`;
       filterCategory.appendChild(opt);
     });
+  }
+
+  // --- Toast Notification Helper ---
+  function showToast(message) {
+    let toast = document.getElementById('app-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'app-toast';
+      toast.className = 'app-toast';
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.classList.remove('show');
+    }, 2400);
+  }
+
+  // --- Live 'Now' Indicator & Ticker ---
+  function getCurrentBlockIndex() {
+    const now = new Date();
+    return Math.floor((now.getHours() * 60 + now.getMinutes()) / 30);
+  }
+
+  function updateCurrentBlockHighlight() {
+    document.querySelectorAll('.block-row.is-current-block').forEach(r => {
+      r.classList.remove('is-current-block');
+      const badge = r.querySelector('.now-tag-badge');
+      if (badge) badge.remove();
+    });
+
+    if (currentDate === getLocalDateString()) {
+      const nowIdx = getCurrentBlockIndex();
+      const row = document.getElementById(`block-row-${nowIdx}`);
+      if (row) {
+        row.classList.add('is-current-block');
+        const timeEl = row.querySelector('.block-time');
+        if (timeEl && !timeEl.querySelector('.now-tag-badge')) {
+          const badge = document.createElement('span');
+          badge.className = 'now-tag-badge';
+          badge.textContent = 'NOW';
+          timeEl.appendChild(badge);
+        }
+      }
+    }
+  }
+
+  async function jumpToNow() {
+    const todayStr = getLocalDateString();
+    if (currentDate !== todayStr) {
+      await loadBlocksForDate(todayStr);
+    }
+    const nowIdx = getCurrentBlockIndex();
+    activeNavBlockIndex = nowIdx;
+    const row = document.getElementById(`block-row-${nowIdx}`);
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      highlightNavBlock(nowIdx);
+      const input = row.querySelector('.block-input');
+      if (input) {
+        input.focus();
+        showToast(`⏱️ Jumped to Current Block (${STANDARD_TIME_LABELS[nowIdx] || ''})`);
+      }
+    }
+  }
+
+  function highlightNavBlock(idx) {
+    document.querySelectorAll('.block-row').forEach(r => r.style.outline = 'none');
+    const row = document.getElementById(`block-row-${idx}`);
+    if (row) {
+      row.style.outline = '2px solid var(--accent-purple)';
+      row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  // --- Quick-Tap Frequent Tags ---
+  async function loadQuickTags() {
+    if (!quickTagsList) return;
+    try {
+      const res = await fetch('/api/top-tags?limit=10');
+      if (!res.ok) return;
+      const data = await res.json();
+      topTagsCache = data.tags || [];
+      renderQuickTags();
+    } catch (e) {
+      console.warn('Could not load quick tags:', e);
+    }
+  }
+
+  function renderQuickTags() {
+    if (!quickTagsList) return;
+    quickTagsList.innerHTML = '';
+    if (!topTagsCache.length) {
+      quickTagsList.innerHTML = '<span class="quick-tags-loading">No frequent tags yet</span>';
+      return;
+    }
+
+    topTagsCache.forEach(item => {
+      const btn = document.createElement('button');
+      btn.className = 'quick-tag-chip';
+      btn.type = 'button';
+      btn.title = `${item.category_name} (${item.count} blocks) - Click to append #${item.tag}`;
+      btn.innerHTML = `<span class="quick-tag-dot" style="background:${item.color}"></span>#${item.tag}`;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        insertQuickTag(item.tag);
+      });
+      quickTagsList.appendChild(btn);
+    });
+  }
+
+  function insertQuickTag(tag) {
+    const tagText = `#${tag} `;
+
+    // 1. If an input is currently active
+    if (activeInputEl && document.activeElement === activeInputEl) {
+      const cur = activeInputEl.value;
+      const pos = activeInputEl.selectionStart || cur.length;
+      activeInputEl.value = cur.slice(0, pos) + tagText + cur.slice(pos);
+      activeInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      activeInputEl.focus();
+      showToast(`Added #${tag}`);
+      return;
+    }
+
+    // 2. If batch bar is open
+    if (!batchActionBar.classList.contains('hidden') && batchEntryInput) {
+      batchEntryInput.value = (batchEntryInput.value ? batchEntryInput.value.trim() + ' ' : '') + tagText;
+      batchEntryInput.focus();
+      showToast(`Added #${tag} to selection`);
+      return;
+    }
+
+    // 3. Fallback: targeted navigation block or current block
+    const targetIdx = (activeNavBlockIndex !== null) ? activeNavBlockIndex : getCurrentBlockIndex();
+    const input = document.getElementById(`block-input-${targetIdx}`);
+    if (input) {
+      input.value = (input.value ? input.value.trim() + ' ' : '') + tagText;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+      handleBlockBlur(targetIdx, input.value);
+      showToast(`Logged #${tag} to ${STANDARD_TIME_LABELS[targetIdx] || 'block'}`);
+    }
   }
 
   // --- Daily Timeline Loading & Rendering ---
@@ -381,6 +539,7 @@
     });
 
     timelineSummary.textContent = `${filledCount}/48 Tracked · ${(filledCount * 0.5).toFixed(1)}h logged`;
+    updateCurrentBlockHighlight();
   }
 
   function renderTagChips(container, tags) {
@@ -1159,6 +1318,7 @@
   }
 
   function renderStatsBreakdown(data) {
+    currentStatsData = data;
     statsTitleLabel.textContent = data.title;
     statTotalTracked.textContent = `${data.total_tracked_hours.toFixed(1)}h`;
     statTrackingRate.textContent = `${data.tracking_percentage.toFixed(0)}%`;
@@ -1199,6 +1359,71 @@
       `;
       topTagsCloud.appendChild(pill);
     });
+  }
+
+  // --- Markdown Recap Exporter ---
+  function generateMarkdownRecap() {
+    if (!currentStatsData) return '';
+    const dateLabel = statsTitleLabel ? statsTitleLabel.textContent : currentDate;
+    const totalHours = statTotalTracked ? statTotalTracked.textContent : '0h';
+    const trackingRate = statTrackingRate ? statTrackingRate.textContent : '0%';
+    const topCategory = statTopCat ? statTopCat.textContent : '—';
+
+    let md = `# 📊 Mnemosyne Log Summary · ${dateLabel}\n\n`;
+    md += `- **Date/Period:** ${currentDate} (${dateLabel})\n`;
+    md += `- **Total Tracked:** ${totalHours} (${trackingRate} coverage)\n`;
+    md += `- **Top Category:** ${topCategory}\n\n`;
+    md += `### ⏱️ Category Time Allocation\n\n`;
+
+    if (currentStatsData.category_breakdown) {
+      currentStatsData.category_breakdown.forEach(cat => {
+        if (cat.hours > 0) {
+          const pct = cat.percentage ? `(${cat.percentage.toFixed(1)}%)` : '';
+          md += `- **${cat.name}**: ${cat.hours.toFixed(1)} hrs ${pct} — *${cat.blocks} blocks*\n`;
+        }
+      });
+      md += '\n';
+    }
+
+    if (currentStatsData.top_tags && currentStatsData.top_tags.length > 0) {
+      md += `### 🏷️ Top Activity Tags\n\n`;
+      const tagsList = currentStatsData.top_tags.map(t => `\`#${t.tag}\` (${t.hours.toFixed(1)}h)`).join(' · ');
+      md += `${tagsList}\n\n`;
+    }
+
+    md += `---\n*Generated by Project Mnemosyne v2 on ${new Date().toLocaleString()}*`;
+    return md;
+  }
+
+  function copyMarkdownRecap() {
+    const md = generateMarkdownRecap();
+    if (!md) {
+      showToast('⚠️ No statistics data available yet');
+      return;
+    }
+    navigator.clipboard.writeText(md).then(() => {
+      showToast('📋 Markdown recap copied to clipboard!');
+    }).catch(() => {
+      showToast('⚠️ Clipboard write failed');
+    });
+  }
+
+  function downloadMarkdownRecap() {
+    const md = generateMarkdownRecap();
+    if (!md) {
+      showToast('⚠️ No statistics data available yet');
+      return;
+    }
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Mnemosyne_Recap_${currentDate}_${activeStatRange}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('⬇️ Downloaded Markdown recap file');
   }
 
   // --- Background Git Status Poller ---
@@ -1465,6 +1690,40 @@
       analyticsResults.innerHTML = '<div class="empty-results-msg">Run a search to see matched historical entries</div>';
     });
 
+    // Jump to Now button
+    if (btnNow) {
+      btnNow.addEventListener('click', jumpToNow);
+    }
+
+    // Markdown Recap Actions
+    if (btnCopyMarkdownRecap) {
+      btnCopyMarkdownRecap.addEventListener('click', copyMarkdownRecap);
+    }
+    if (btnDownloadMarkdownRecap) {
+      btnDownloadMarkdownRecap.addEventListener('click', downloadMarkdownRecap);
+    }
+
+    // Shortcuts Modal
+    if (btnOpenShortcuts && shortcutsModal) {
+      btnOpenShortcuts.addEventListener('click', () => {
+        shortcutsModal.classList.remove('hidden');
+      });
+    }
+
+    if (btnCloseShortcuts && shortcutsModal) {
+      btnCloseShortcuts.addEventListener('click', () => {
+        shortcutsModal.classList.add('hidden');
+      });
+    }
+
+    if (shortcutsModal) {
+      shortcutsModal.addEventListener('click', (e) => {
+        if (e.target === shortcutsModal) {
+          shortcutsModal.classList.add('hidden');
+        }
+      });
+    }
+
     // Theme Selector
     if (themeSelect) {
       themeSelect.addEventListener('change', (e) => {
@@ -1472,10 +1731,108 @@
       });
     }
 
-    // Keyboard Shortcuts
+    // Global Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !analyticsModal.classList.contains('hidden')) {
-        analyticsModal.classList.add('hidden');
+      // 1. While inside an active input or textarea
+      const isInputActive = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      if (isInputActive) {
+        if (e.key === 'Escape') {
+          document.activeElement.blur();
+          hideAutocomplete();
+        }
+        return;
+      }
+
+      // 2. Modals open: close on Escape
+      if (e.key === 'Escape') {
+        if (shortcutsModal && !shortcutsModal.classList.contains('hidden')) {
+          shortcutsModal.classList.add('hidden');
+          return;
+        }
+        if (analyticsModal && !analyticsModal.classList.contains('hidden')) {
+          analyticsModal.classList.add('hidden');
+          return;
+        }
+        clearSelection();
+        return;
+      }
+
+      // 3. Shortcuts modal toggle (?)
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        if (shortcutsModal) shortcutsModal.classList.toggle('hidden');
+        return;
+      }
+
+      // 4. Analytics search (/)
+      if (e.key === '/') {
+        e.preventDefault();
+        if (analyticsModal) {
+          analyticsModal.classList.remove('hidden');
+          if (filterQuery) filterQuery.focus();
+        }
+        return;
+      }
+
+      // 5. Jump to Today (t)
+      if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        loadBlocksForDate(getLocalDateString());
+        return;
+      }
+
+      // 6. Jump to Now (n)
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        jumpToNow();
+        return;
+      }
+
+      // 7. Workspace Panes: 1..4
+      if (e.key === '1') { switchWorkspacePane('pane-weekly'); return; }
+      if (e.key === '2') { switchWorkspacePane('pane-heatmap'); return; }
+      if (e.key === '3') { switchWorkspacePane('pane-lastweek'); return; }
+      if (e.key === '4') { switchWorkspacePane('pane-stats'); return; }
+
+      // 8. Day navigation: h (prev) / l (next)
+      if (e.key === 'h' || e.key === 'ArrowLeft') {
+        btnPrevDay.click();
+        return;
+      }
+      if (e.key === 'l' || e.key === 'ArrowRight') {
+        btnNextDay.click();
+        return;
+      }
+
+      // 9. Block navigation: j (down) / k (up)
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (activeNavBlockIndex === null) {
+          activeNavBlockIndex = getCurrentBlockIndex();
+        } else {
+          activeNavBlockIndex = Math.min(47, activeNavBlockIndex + 1);
+        }
+        highlightNavBlock(activeNavBlockIndex);
+        return;
+      }
+      if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (activeNavBlockIndex === null) {
+          activeNavBlockIndex = getCurrentBlockIndex();
+        } else {
+          activeNavBlockIndex = Math.max(0, activeNavBlockIndex - 1);
+        }
+        highlightNavBlock(activeNavBlockIndex);
+        return;
+      }
+
+      // 10. Enter to edit focused block
+      if (e.key === 'Enter') {
+        if (activeNavBlockIndex !== null) {
+          e.preventDefault();
+          const targetInput = document.getElementById(`block-input-${activeNavBlockIndex}`);
+          if (targetInput) targetInput.focus();
+        }
       }
     });
   }
@@ -1488,6 +1845,7 @@
     initEvents();
     initWorkspaceTabs();
     await loadCategories();
+    await loadQuickTags();
 
     const urlParams = new URLSearchParams(window.location.search);
     const dateParam = urlParams.get('date');
@@ -1497,9 +1855,22 @@
 
     await loadBlocksForDate(initialDate);
 
+    // Live 'Now' block ticker every 60s
+    if (nowTickerTimer) clearInterval(nowTickerTimer);
+    nowTickerTimer = setInterval(updateCurrentBlockHighlight, 60000);
+
     // Background git status poller every 3.5s
     pollGitStatus();
     gitStatusPollInterval = setInterval(pollGitStatus, 3500);
+
+    // Register PWA Service Worker
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/sw.js').catch((err) => {
+          console.warn('PWA service worker registration notice:', err);
+        });
+      });
+    }
   }
 
   // Start app
