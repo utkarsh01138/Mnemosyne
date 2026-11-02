@@ -13511,7 +13511,7 @@ date,block_index,time_label,entry,primary_category_code,all_tags_array
 2026-11-02,21,1030 - 1100,#asleep,0,asleep
 2026-11-02,22,1100 - 1130,#asleep,0,asleep
 2026-11-02,23,1130 - 1200,#morning,7,morning
-2026-11-02,24,1200 - 1230,#asleep,0,asleep
+2026-11-02,24,1200 - 1230,DH 01 #lunch,9,lunch
 2026-11-02,25,1230 - 1300,#asleep,0,asleep
 2026-11-02,26,1300 - 1330,#asleep,0,asleep
 2026-11-02,27,1330 - 1400,,-1,
