@@ -150,21 +150,39 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(len(data_sun["days"]), 7)
         self.assertEqual(data_sun["days"][0]["weekday"], "Sunday")
 
-        # Rolling 7 days from target date
+        # Rolling 7 days trailing up to target date
         res_r7 = client.get("/api/week?date=2026-11-02&view=rolling7")
         self.assertEqual(res_r7.status_code, 200)
         data_r7 = res_r7.json()
         self.assertEqual(len(data_r7["days"]), 7)
-        self.assertEqual(data_r7["days"][0]["date"], "2026-11-02")
-        self.assertEqual(data_r7["days"][-1]["date"], "2026-11-08")
+        self.assertEqual(data_r7["days"][0]["date"], "2026-10-27")
+        self.assertEqual(data_r7["days"][-1]["date"], "2026-11-02")
 
-        # 3 Days focused triad
+        # 3 Days focused triad centered on target date (Yesterday, Today, Tomorrow)
         res_d3 = client.get("/api/week?date=2026-11-02&view=days3")
         self.assertEqual(res_d3.status_code, 200)
         data_d3 = res_d3.json()
         self.assertEqual(len(data_d3["days"]), 3)
-        self.assertEqual(data_d3["days"][0]["date"], "2026-11-02")
-        self.assertEqual(data_d3["days"][2]["date"], "2026-11-04")
+        self.assertEqual(data_d3["days"][0]["date"], "2026-11-01")
+        self.assertEqual(data_d3["days"][1]["date"], "2026-11-02")
+        self.assertEqual(data_d3["days"][2]["date"], "2026-11-03")
+
+    def test_tag_directory_endpoint(self):
+        res = client.get("/api/tags/directory")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("folders", data)
+        self.assertGreaterEqual(data["total_folders"], 10)
+        self.assertGreater(data["total_unique_tags"], 0)
+
+        # Check Study folder (category code 1)
+        study_folder = next((f for f in data["folders"] if f["category_code"] == 1), None)
+        self.assertIsNotNone(study_folder)
+        self.assertEqual(study_folder["name"], "Study")
+        self.assertEqual(study_folder["color"], "#e65100")
+        tag_names = [t["tag"] for t in study_folder["tags"]]
+        self.assertIn("cs", tag_names)
+        self.assertIn("math", tag_names)
 
     def test_last_week_endpoint(self):
         res = client.get("/api/last-week?date=2026-11-02")

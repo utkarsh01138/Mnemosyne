@@ -9,7 +9,7 @@
 
   // --- Canonical Color & Category Fallback Palette ---
   const MNEMOSYNE_PALETTE = {
-    '-1': { name: 'Unmatched', color: '#ff0000' },
+    '-1': { name: 'Unmatched', color: '#ff4d6d' },
     '0': { name: 'Sleep', color: '#1a237e' },
     '1': { name: 'Study', color: '#e65100' },
     '2': { name: 'School', color: '#fbc02d' },
@@ -163,6 +163,17 @@
   const wallpaperOpacitySlider = document.getElementById('wallpaper-opacity-slider');
   const opacityVal = document.getElementById('opacity-val');
   const btnRemoveWallpaper = document.getElementById('btn-remove-wallpaper');
+
+  // Tag Directory Modal Elements
+  const btnOpenTagDirectory = document.getElementById('btn-open-tag-directory');
+  const btnQuickOpenDirectory = document.getElementById('btn-quick-open-directory');
+  const tagDirectoryModal = document.getElementById('tag-directory-modal');
+  const btnCloseTagDirectory = document.getElementById('btn-close-tag-directory');
+  const tagDirectorySearchInput = document.getElementById('tag-directory-search-input');
+  const btnClearTagSearch = document.getElementById('btn-clear-tag-search');
+  const tagDirectoryGrid = document.getElementById('tag-directory-grid');
+  const tagDirectorySummary = document.getElementById('tag-directory-summary');
+  let tagDirectoryData = null;
 
   // --- Helper Date & UI Utilities ---
   function getLocalDateString(d = new Date()) {
@@ -434,6 +445,9 @@
       row.className = 'block-row';
       row.id = `block-row-${idx}`;
       row.dataset.index = idx;
+      if (isFilled && block.primary_category_code === -1) {
+        row.classList.add('block-row-unmatched');
+      }
 
       // Drag Handle
       const dragHandle = document.createElement('div');
@@ -612,6 +626,14 @@
           ? (categoryInfo[updated.primary_category_code] || MNEMOSYNE_PALETTE[updated.primary_category_code] || MNEMOSYNE_PALETTE['-1'])
           : null;
         const catEl = document.getElementById(`block-cat-${idx}`);
+        const rowEl = document.getElementById(`block-row-${idx}`);
+        if (rowEl) {
+          if (isFilled && updated.primary_category_code === -1) {
+            rowEl.classList.add('block-row-unmatched');
+          } else {
+            rowEl.classList.remove('block-row-unmatched');
+          }
+        }
         if (catEl) {
           if (isFilled && cat) {
             catEl.classList.remove('empty-indicator');
@@ -725,9 +747,26 @@
 
         const cat = categoryInfo[b.primary_category_code] || MNEMOSYNE_PALETTE[b.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
         const catEl = document.getElementById(`block-cat-${idx}`);
+        const rowEl = document.getElementById(`block-row-${idx}`);
+        const isFilled = !!(b.entry && b.entry.trim());
+        if (rowEl) {
+          if (isFilled && b.primary_category_code === -1) {
+            rowEl.classList.add('block-row-unmatched');
+          } else {
+            rowEl.classList.remove('block-row-unmatched');
+          }
+        }
         if (catEl) {
-          catEl.style.backgroundColor = cat.color;
-          catEl.title = `${cat.name} (Code ${b.primary_category_code})`;
+          if (isFilled && cat) {
+            catEl.classList.remove('empty-indicator');
+            catEl.style.backgroundColor = cat.color;
+            catEl.title = `${cat.name} (Code ${b.primary_category_code})`;
+          } else {
+            catEl.classList.add('empty-indicator');
+            catEl.style.backgroundColor = 'transparent';
+            catEl.title = 'Unfilled block';
+          }
+        }
         }
 
         const tagsEl = document.getElementById(`block-tags-${idx}`);
@@ -1073,8 +1112,14 @@
         if (isFilled && cat) {
           cell.classList.add('filled');
           cell.style.borderLeft = `3px solid ${cat.color}`;
+          if (block.primary_category_code === -1) {
+            cell.classList.add('unmatched-error');
+          } else {
+            cell.classList.remove('unmatched-error');
+          }
         } else {
           cell.classList.remove('filled');
+          cell.classList.remove('unmatched-error');
           cell.style.borderLeft = 'none';
         }
 
@@ -1181,12 +1226,18 @@
     if (isFilled && cat) {
       cell.classList.add('filled');
       cell.style.borderLeft = `3px solid ${cat.color}`;
+      if (updatedBlock.primary_category_code === -1) {
+        cell.classList.add('unmatched-error');
+      } else {
+        cell.classList.remove('unmatched-error');
+      }
       if (dot) {
         dot.style.display = '';
         dot.style.backgroundColor = cat.color;
       }
     } else {
       cell.classList.remove('filled');
+      cell.classList.remove('unmatched-error');
       cell.style.borderLeft = 'none';
       if (dot) {
         dot.style.display = 'none';
@@ -1841,6 +1892,10 @@
           wallpaperModal.classList.add('hidden');
           return;
         }
+        if (tagDirectoryModal && !tagDirectoryModal.classList.contains('hidden')) {
+          tagDirectoryModal.classList.add('hidden');
+          return;
+        }
         clearSelection();
         return;
       }
@@ -2061,6 +2116,182 @@
     }
   }
 
+  // ==========================================================================
+  // Tag Directory & Category Folders System
+  // ==========================================================================
+  async function loadTagDirectory() {
+    try {
+      const res = await fetch('/api/tags/directory');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      tagDirectoryData = await res.json();
+      renderTagDirectory(tagDirectorySearchInput ? tagDirectorySearchInput.value : '');
+    } catch (err) {
+      console.error('Failed to load tag directory:', err);
+      if (tagDirectoryGrid) {
+        tagDirectoryGrid.innerHTML = '<div class="loading-placeholder" style="color: var(--accent-red)">Failed to load tag folders.</div>';
+      }
+    }
+  }
+
+  function renderTagDirectory(filterText = '') {
+    if (!tagDirectoryData || !tagDirectoryGrid) return;
+    const cleanFilter = filterText.trim().toLowerCase().replace(/^#/, '');
+
+    tagDirectoryGrid.innerHTML = '';
+
+    if (tagDirectorySummary) {
+      tagDirectorySummary.textContent = `${tagDirectoryData.total_folders} Folders · ${tagDirectoryData.total_unique_tags} Unique Tags · ${tagDirectoryData.total_tag_instances.toLocaleString()} Logged Instances`;
+    }
+
+    let totalVisibleTags = 0;
+
+    tagDirectoryData.folders.forEach(folder => {
+      // Filter tags matching query
+      const matchingTags = folder.tags.filter(t => {
+        if (!cleanFilter) return true;
+        return t.tag.toLowerCase().includes(cleanFilter) || folder.name.toLowerCase().includes(cleanFilter);
+      });
+
+      if (cleanFilter && matchingTags.length === 0 && !folder.name.toLowerCase().includes(cleanFilter)) {
+        return; // Skip folder if no tags match
+      }
+
+      totalVisibleTags += matchingTags.length;
+
+      const card = document.createElement('div');
+      card.className = 'folder-card';
+      card.style.borderTop = `3px solid ${folder.color}`;
+
+      const header = document.createElement('div');
+      header.className = 'folder-header';
+
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'folder-title-wrap';
+
+      const swatch = document.createElement('span');
+      swatch.className = 'folder-swatch';
+      swatch.style.backgroundColor = folder.color;
+
+      const title = document.createElement('span');
+      title.textContent = folder.name;
+
+      titleWrap.appendChild(swatch);
+      titleWrap.appendChild(title);
+
+      const metaWrap = document.createElement('div');
+      metaWrap.className = 'folder-meta-wrap';
+
+      const badge = document.createElement('span');
+      badge.className = 'folder-count-badge';
+      badge.textContent = `${matchingTags.length} tags · ${folder.total_usage}x`;
+
+      metaWrap.appendChild(badge);
+      header.appendChild(titleWrap);
+      header.appendChild(metaWrap);
+      card.appendChild(header);
+
+      const tagsWrap = document.createElement('div');
+      tagsWrap.className = 'folder-tags-wrap';
+
+      if (matchingTags.length === 0) {
+        const emptyMsg = document.createElement('span');
+        emptyMsg.className = 'empty-folder-hint';
+        emptyMsg.textContent = 'No tags in this folder';
+        tagsWrap.appendChild(emptyMsg);
+      } else {
+        matchingTags.forEach(tagItem => {
+          const chip = document.createElement('button');
+          chip.className = 'folder-tag-chip';
+          chip.innerHTML = `
+            <span>#${escapeHtml(tagItem.tag)}</span>
+            <span class="folder-tag-count">${tagItem.count}x</span>
+          `;
+          chip.title = `Click to copy #${tagItem.tag} (or insert into active block)`;
+
+          chip.addEventListener('click', (e) => {
+            e.stopPropagation();
+            // 1. Copy to clipboard
+            navigator.clipboard.writeText(`#${tagItem.tag}`).catch(() => {});
+            chip.classList.add('active-copied');
+            setTimeout(() => chip.classList.remove('active-copied'), 600);
+
+            // 2. If an active input exists on timeline or weekly grid, append it
+            if (activeInputEl && document.activeElement === activeInputEl) {
+              const cur = activeInputEl.value;
+              activeInputEl.value = (cur ? cur.trim() + ' ' : '') + `#${tagItem.tag} `;
+              activeInputEl.focus();
+            }
+
+            showToast(`Copied #${tagItem.tag} to clipboard!`);
+          });
+
+          tagsWrap.appendChild(chip);
+        });
+      }
+
+      card.appendChild(tagsWrap);
+      tagDirectoryGrid.appendChild(card);
+    });
+
+    if (totalVisibleTags === 0 && cleanFilter) {
+      tagDirectoryGrid.innerHTML = `<div class="empty-results-msg" style="grid-column: 1 / -1; padding: 24px; text-align: center;">No tags found matching "#${escapeHtml(cleanFilter)}"</div>`;
+    }
+  }
+
+  function initTagDirectory() {
+    function openDirectory() {
+      if (tagDirectoryModal) {
+        tagDirectoryModal.classList.remove('hidden');
+        if (tagDirectorySearchInput) {
+          tagDirectorySearchInput.value = '';
+          if (btnClearTagSearch) btnClearTagSearch.classList.add('hidden');
+          tagDirectorySearchInput.focus();
+        }
+        loadTagDirectory();
+      }
+    }
+
+    if (btnOpenTagDirectory) {
+      btnOpenTagDirectory.addEventListener('click', openDirectory);
+    }
+    if (btnQuickOpenDirectory) {
+      btnQuickOpenDirectory.addEventListener('click', openDirectory);
+    }
+
+    if (btnCloseTagDirectory && tagDirectoryModal) {
+      btnCloseTagDirectory.addEventListener('click', () => {
+        tagDirectoryModal.classList.add('hidden');
+      });
+    }
+
+    if (tagDirectoryModal) {
+      tagDirectoryModal.addEventListener('click', (e) => {
+        if (e.target === tagDirectoryModal) {
+          tagDirectoryModal.classList.add('hidden');
+        }
+      });
+    }
+
+    if (tagDirectorySearchInput) {
+      tagDirectorySearchInput.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (btnClearTagSearch) {
+          btnClearTagSearch.classList.toggle('hidden', !val);
+        }
+        renderTagDirectory(val);
+      });
+    }
+
+    if (btnClearTagSearch && tagDirectorySearchInput) {
+      btnClearTagSearch.addEventListener('click', () => {
+        tagDirectorySearchInput.value = '';
+        btnClearTagSearch.classList.add('hidden');
+        tagDirectorySearchInput.focus();
+        renderTagDirectory('');
+      });
+    }
+  }
+
   // --- Initializer ---
   async function init() {
     // Immediately apply saved or default theme
@@ -2068,6 +2299,7 @@
 
     initEvents();
     initWallpaper();
+    initTagDirectory();
     initWorkspaceTabs();
     await loadCategories();
     await loadQuickTags();

@@ -30,7 +30,7 @@ TAG_REGEX = re.compile(r'#([a-zA-Z0-9_&]+)')
 
 CATEGORY_INFO = {
     -2: {"name": "Unfilled", "color": "#16161e", "description": "Empty / Unfilled Block"},
-    -1: {"name": "Unmatched", "color": "#565f89", "description": "General / Uncategorized Entry"},
+    -1: {"name": "Unmatched", "color": "#ff4d6d", "description": "Untagged text or unrecognized hashtag"},
      0: {"name": "Sleep", "color": "#1a237e", "description": "Sleep, nap, rested"},
      1: {"name": "Study", "color": "#e65100", "description": "Academics, prep, self-study"},
      2: {"name": "School", "color": "#fbc02d", "description": "Classes, exams, college, SNU"},
@@ -295,16 +295,20 @@ class DataEngine:
             days_since_sunday = (dt.weekday() + 1) % 7
             sunday = dt - datetime.timedelta(days=days_since_sunday)
             date_list = [sunday + datetime.timedelta(days=i) for i in range(7)]
+            view_title = "Sun–Sat"
         elif view_mode == "rolling7":
-            # 7 continuous days starting from selected date / today
-            date_list = [dt + datetime.timedelta(days=i) for i in range(7)]
+            # Trailing 7 continuous days ending on selected date (full historical context)
+            date_list = [dt - datetime.timedelta(days=6 - i) for i in range(7)]
+            view_title = "7 Days"
         elif view_mode == "days3":
-            # 3-day focused triad starting from selected date / today
-            date_list = [dt + datetime.timedelta(days=i) for i in range(3)]
+            # 3-day focused triad centered on selected date: Yesterday, Today, Tomorrow
+            date_list = [dt - datetime.timedelta(days=1), dt, dt + datetime.timedelta(days=1)]
+            view_title = "3 Days"
         else:
             # Default "calendar": Monday -> Sunday
             monday = dt - datetime.timedelta(days=dt.weekday())
             date_list = [monday + datetime.timedelta(days=i) for i in range(7)]
+            view_title = "Mon–Sun"
 
         days_data = []
         for d_dt in date_list:
@@ -321,7 +325,7 @@ class DataEngine:
                 "blocks": blocks
             })
 
-        range_label = f"{date_list[0].strftime('%b %d')} → {date_list[-1].strftime('%b %d, %Y')}"
+        range_label = f"{view_title}: {date_list[0].strftime('%b %d')} → {date_list[-1].strftime('%b %d, %Y')}"
         return {
             "view_mode": view_mode,
             "range_label": range_label,
@@ -373,6 +377,69 @@ class DataEngine:
                 "color": cat_info["color"]
             })
         return results
+
+    def get_tag_directory(self) -> dict:
+        """
+        Group all tags by category/folder (0..9 and unmatched -1).
+        Includes canonical taxonomy tags and all historical tags with usage counts.
+        """
+        all_tags_series = self.df["all_tags_array"].dropna().astype(str)
+        tag_counts = collections.Counter()
+        for s in all_tags_series:
+            if s:
+                for t in s.split(";"):
+                    if t:
+                        tag_counts[t.lower()] += 1
+
+        all_known_tags = set(TAG_TO_CATEGORY.keys()) | set(tag_counts.keys())
+        tags_by_cat = collections.defaultdict(set)
+        for t in all_known_tags:
+            cat = TAG_TO_CATEGORY.get(t, -1)
+            tags_by_cat[cat].add(t)
+
+        folder_list = []
+        target_codes = list(range(10)) + [-1]
+        total_unique_tags = 0
+        total_tag_instances = sum(tag_counts.values())
+
+        for code in target_codes:
+            info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
+            tag_set = tags_by_cat.get(code, set())
+            total_unique_tags += len(tag_set)
+
+            # Sort tags: most used first, then alphabetically
+            sorted_tags = sorted(
+                tag_set,
+                key=lambda t: (-tag_counts.get(t, 0), t)
+            )
+
+            tag_items = []
+            folder_usage_count = 0
+            for t in sorted_tags:
+                cnt = tag_counts.get(t, 0)
+                folder_usage_count += cnt
+                tag_items.append({
+                    "tag": t,
+                    "count": cnt,
+                    "is_canonical": (t in TAG_TO_CATEGORY)
+                })
+
+            folder_list.append({
+                "category_code": code,
+                "name": info["name"],
+                "color": info["color"],
+                "description": info["description"],
+                "tag_count": len(tag_items),
+                "total_usage": folder_usage_count,
+                "tags": tag_items
+            })
+
+        return {
+            "total_folders": len(folder_list),
+            "total_unique_tags": total_unique_tags,
+            "total_tag_instances": total_tag_instances,
+            "folders": folder_list
+        }
 
     def get_suggestions(self, date_str: Optional[str] = None, block_index: Optional[int] = None, q: Optional[str] = None) -> dict:
         raw_q = (q or "").strip()
@@ -1067,6 +1134,10 @@ def get_top_tags(limit: int = Query(10, ge=1, le=50)):
     return {
         "tags": data_engine.get_top_tags(limit=limit)
     }
+
+@app.get("/api/tags/directory")
+def get_tag_directory():
+    return data_engine.get_tag_directory()
 
 @app.get("/analytics/search")
 def analytics_search(

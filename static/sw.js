@@ -1,9 +1,9 @@
 // Mnemosyne v2 PWA Service Worker
-const CACHE_NAME = 'mnemosyne-cache-v2.1';
+const CACHE_NAME = 'mnemosyne-cache-v3.0';
 const STATIC_ASSETS = [
   '/',
-  '/static/style.css',
-  '/static/script.js',
+  '/static/style.css?v=3.0',
+  '/static/script.js?v=3.0',
   '/static/manifest.json',
   '/static/icon.svg'
 ];
@@ -31,25 +31,24 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Dynamic API calls: Network-only / Network-first (Never serve stale time-tracking data!)
+  // Dynamic API calls: Network-only (Never serve stale time-tracking data!)
   if (url.pathname.startsWith('/api') || url.pathname.startsWith('/analytics') || event.request.method !== 'GET') {
     return;
   }
 
-  // Static assets: Cache falling back to network
+  // Static assets: Network-first so updates are immediately live; fallback to cache when offline
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch in background to revalidate cache
-        fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
-          }
-        }).catch(() => {});
-        return cachedResponse;
-      }
-      return fetch(event.request);
-    })
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const resClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, resClone));
+        }
+        return networkResponse;
+      })
+      .catch(() => {
+        return caches.match(event.request);
+      })
   );
 });
 
