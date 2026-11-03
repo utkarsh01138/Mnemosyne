@@ -767,7 +767,6 @@
             catEl.title = 'Unfilled block';
           }
         }
-        }
 
         const tagsEl = document.getElementById(`block-tags-${idx}`);
         if (tagsEl) {
