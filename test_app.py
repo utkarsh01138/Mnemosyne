@@ -128,11 +128,34 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(res_cat.headers["content-type"], "image/png")
 
     def test_heatmap_themes(self):
-        for theme in ["ayu-dark", "abyss", "black-ocean", "github-dark", "catppuccin"]:
+        curated_themes = [
+            "tokyo-night", "catppuccin", "nordic-frost", "cyberpunk",
+            "warm-earth", "monochrome", "abyss-ocean", "ayu-dark", "github-dark"
+        ]
+        for theme in curated_themes:
             res = client.get(f"/api/heatmap?range=7d&date=2026-11-02&theme={theme}")
             self.assertEqual(res.status_code, 200)
             self.assertEqual(res.headers["content-type"], "image/png")
             self.assertEqual(res.headers.get("x-heatmap-theme"), theme)
+
+    def test_heatmap_palettes_endpoint(self):
+        res = client.get("/api/heatmap/palettes")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("themes", data)
+        self.assertGreaterEqual(len(data["themes"]), 7)
+        theme_ids = [t["id"] for t in data["themes"]]
+        self.assertIn("catppuccin", theme_ids)
+        self.assertIn("nordic-frost", theme_ids)
+        self.assertIn("cyberpunk", theme_ids)
+        self.assertIn("warm-earth", theme_ids)
+        self.assertIn("monochrome", theme_ids)
+        self.assertIn("abyss-ocean", theme_ids)
+        
+        # Verify Catppuccin palette structure
+        cat = next(t for t in data["themes"] if t["id"] == "catppuccin")
+        self.assertIn("palette", cat)
+        self.assertEqual(cat["palette"]["0"], "#89b4fa")  # Sleep soft blue
 
     def test_week_endpoint(self):
         # Default calendar: Monday -> Sunday

@@ -7,7 +7,11 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from typing import Dict, List, Optional, Tuple
+
+# Configure Matplotlib cache directory in temp directory
+os.environ.setdefault("MPLCONFIGDIR", os.path.join(tempfile.gettempdir(), "mnemosyne_mpl"))
 
 import matplotlib
 matplotlib.use("Agg")
@@ -45,49 +49,286 @@ CATEGORY_INFO = {
      9: {"name": "Miscellaneous", "color": "#9e9e9e", "description": "Meals, waiting, routine"}
 }
 
+DEFAULT_PALETTE = {
+    -2: "#1a1b26", # Unfilled / Blank (matches canvas background)
+    -1: "#565f89", # Unmatched text (soft neutral slate, NOT red)
+     0: "#1a237e", # Sleep (Deep Blue)
+     1: "#e65100", # Study (Dark Orange)
+     2: "#fbc02d", # School (Yellow)
+     3: "#4a148c", # Projects (Deep Purple)
+     4: "#1b5e20", # Exercise (Dark Green)
+     5: "#e91e63", # Social (Pink)
+     6: "#03a9f4", # Rest & Recuperation (Light Blue)
+     7: "#795548", # Chores (Brown)
+     8: "#009688", # Travel (Teal)
+     9: "#9e9e9e"  # Miscellaneous (Grey)
+}
+
 THEME_HEATMAP_STYLES = {
     "tokyo-night": {
+        "name": "Tokyo Midnight (Classic)",
         "bg": "#1a1b26",
         "text": "#c0caf5",
         "subtext": "#a9b1d6",
         "dim": "#1e2030",
         "line": "#1a1b26",
-    },
-    "ayu-dark": {
-        "bg": "#0b0e14",
-        "text": "#e6e1cf",
-        "subtext": "#8c9099",
-        "dim": "#141923",
-        "line": "#0b0e14",
-    },
-    "abyss": {
-        "bg": "#000c18",
-        "text": "#80a4db",
-        "subtext": "#5e84be",
-        "dim": "#051525",
-        "line": "#000c18",
-    },
-    "black-ocean": {
-        "bg": "#000000",
-        "text": "#e2f1f8",
-        "subtext": "#90afc5",
-        "dim": "#121820",
-        "line": "#000000",
-    },
-    "github-dark": {
-        "bg": "#0d1117",
-        "text": "#c9d1d9",
-        "subtext": "#8b949e",
-        "dim": "#21262d",
-        "line": "#0d1117",
+        "unfilled": "#16161e",
+        "unmatched": "#565f89",
+        "palette": {
+            -2: "#16161e",
+            -1: "#565f89",
+             0: "#3d59a1", # Sleep (Deep Indigo)
+             1: "#ff9e64", # Study (Warm Orange)
+             2: "#e0af68", # School (Warm Gold)
+             3: "#bb9af7", # Projects (Lavender Purple)
+             4: "#9ece6a", # Exercise (Crisp Green)
+             5: "#f7768e", # Social (Rose Coral)
+             6: "#7dcfff", # Rest & Recuperation (Light Sky Blue)
+             7: "#cfc9c2", # Chores (Warm Sand Grey)
+             8: "#2ac3de", # Travel (Aqua Cyan)
+             9: "#7aa2f7"  # Miscellaneous (Tokyo Blue)
+        }
     },
     "catppuccin": {
+        "name": "Catppuccin Pastel (Anti-Clutter)",
         "bg": "#1e1e2e",
         "text": "#cdd6f4",
         "subtext": "#a6adc8",
         "dim": "#313244",
         "line": "#1e1e2e",
+        "unfilled": "#181825",
+        "unmatched": "#6c7086",
+        "palette": {
+            -2: "#181825",
+            -1: "#6c7086",
+             0: "#89b4fa", # Sleep (Soft Blue)
+             1: "#fab387", # Study (Pastel Peach)
+             2: "#f9e2af", # School (Cream Yellow)
+             3: "#cba6f7", # Projects (Mauve Lavender)
+             4: "#a6e3a1", # Exercise (Pastel Sage Green)
+             5: "#f38ba8", # Social (Flamingo Rose)
+             6: "#89dceb", # Rest & Recuperation (Sky Cyan)
+             7: "#eba0ac", # Chores (Soft Terracotta)
+             8: "#94e2d5", # Travel (Mint Teal)
+             9: "#b4befe"  # Miscellaneous (Lavender Periwinkle)
+        }
     },
+    "nordic-frost": {
+        "name": "Nordic Frost (Cool Arctic)",
+        "bg": "#242933",
+        "text": "#eceff4",
+        "subtext": "#d8dee9",
+        "dim": "#2e3440",
+        "line": "#242933",
+        "unfilled": "#1d212a",
+        "unmatched": "#4c566a",
+        "palette": {
+            -2: "#1d212a",
+            -1: "#4c566a",
+             0: "#5e81ac", # Sleep (Glacier Deep Blue)
+             1: "#d08770", # Study (Nordic Rust)
+             2: "#ebcb8b", # School (Aurora Sand Yellow)
+             3: "#b48ead", # Projects (Aurora Muted Purple)
+             4: "#a3be8c", # Exercise (Boreal Pine Green)
+             5: "#bf616a", # Social (Nordic Coral Red)
+             6: "#88c0d0", # Rest & Recuperation (Frost Cyan)
+             7: "#81a1c1", # Chores (Arctic Slate Blue)
+             8: "#8fbcbb", # Travel (Seafoam Frost)
+             9: "#e5e9f0"  # Miscellaneous (Polar Mist)
+        }
+    },
+    "cyberpunk": {
+        "name": "Cyberpunk Neon (High-Vis)",
+        "bg": "#08080f",
+        "text": "#00e5ff",
+        "subtext": "#a0a5cc",
+        "dim": "#121324",
+        "line": "#08080f",
+        "unfilled": "#0d0e17",
+        "unmatched": "#414868",
+        "palette": {
+            -2: "#0d0e17",
+            -1: "#414868",
+             0: "#2e1065", # Sleep (Deep Ultraviolet)
+             1: "#ff6b00", # Study (Electric Amber)
+             2: "#ffd600", # School (Laser Yellow)
+             3: "#a855f7", # Projects (Neon Violet)
+             4: "#00e676", # Exercise (Acid Lime)
+             5: "#ff007f", # Social (Hot Magenta)
+             6: "#00e5ff", # Rest & Recuperation (Tron Cyan)
+             7: "#ff5252", # Chores (Crimson Laser)
+             8: "#05ffa1", # Travel (Matrix Mint)
+             9: "#7000ff"  # Miscellaneous (Cyber Indigo)
+        }
+    },
+    "warm-earth": {
+        "name": "Warm Earth (Organic Autumn)",
+        "bg": "#1f1a17",
+        "text": "#f7eedd",
+        "subtext": "#c4b5a5",
+        "dim": "#2b231e",
+        "line": "#1f1a17",
+        "unfilled": "#181412",
+        "unmatched": "#5c4d44",
+        "palette": {
+            -2: "#181412",
+            -1: "#5c4d44",
+             0: "#3c4858", # Sleep (Muted Slate Earth)
+             1: "#dd6b20", # Study (Burnt Terracotta)
+             2: "#d69e2e", # School (Warm Ochre)
+             3: "#805ad5", # Projects (Plum Fig)
+             4: "#38a169", # Exercise (Forest Moss)
+             5: "#c53030", # Social (Clay Red)
+             6: "#319795", # Rest & Recuperation (Deep Sage)
+             7: "#b7791f", # Chores (Amber Wood)
+             8: "#4fd1c5", # Travel (Mineral Teal)
+             9: "#a0aec0"  # Miscellaneous (River Stone)
+        }
+    },
+    "monochrome": {
+        "name": "Monochrome (Minimalist Slate)",
+        "bg": "#121212",
+        "text": "#f1f5f9",
+        "subtext": "#94a3b8",
+        "dim": "#1e1e1e",
+        "line": "#121212",
+        "unfilled": "#0a0a0a",
+        "unmatched": "#333333",
+        "palette": {
+            -2: "#0a0a0a",
+            -1: "#333333",
+             0: "#27272a", # Sleep (Deep Charcoal)
+             1: "#e2e8f0", # Study (Bright Platinum)
+             2: "#cbd5e1", # School (Light Silver)
+             3: "#94a3b8", # Projects (Medium Slate)
+             4: "#64748b", # Exercise (Steel)
+             5: "#ffffff", # Social (Pure White)
+             6: "#475569", # Rest & Recuperation (Cool Slate)
+             7: "#3f3f46", # Chores (Deep Zinc)
+             8: "#78716c", # Travel (Warm Stone)
+             9: "#52525b"  # Miscellaneous (Zinc Grey)
+        }
+    },
+    "abyss-ocean": {
+        "name": "Abyss Ocean (Deep Marine)",
+        "bg": "#030c16",
+        "text": "#80a4db",
+        "subtext": "#5e84be",
+        "dim": "#071a2e",
+        "line": "#030c16",
+        "unfilled": "#02070d",
+        "unmatched": "#1f385c",
+        "palette": {
+            -2: "#02070d",
+            -1: "#1f385c",
+             0: "#0f2b48", # Sleep (Mariana Depth)
+             1: "#ff9f43", # Study (Sunken Coral)
+             2: "#fed330", # School (Bioluminescent Gold)
+             3: "#8854d0", # Projects (Sea Urchin Violet)
+             4: "#20bf6b", # Exercise (Emerald Kelp)
+             5: "#eb3b5a", # Social (Anemone Red)
+             6: "#0fb9b1", # Rest & Recuperation (Lagoon Cyan)
+             7: "#4b6584", # Chores (Dolphin Slate)
+             8: "#45aaf2", # Travel (Surface Azure)
+             9: "#778ca3"  # Miscellaneous (Sea Mist)
+        }
+    },
+    "ayu-dark": {
+        "name": "Ayu Dark",
+        "bg": "#0b0e14",
+        "text": "#e6e1cf",
+        "subtext": "#8c9099",
+        "dim": "#141923",
+        "line": "#0b0e14",
+        "unfilled": "#07090d",
+        "unmatched": "#5c6773",
+        "palette": {
+            -2: "#07090d",
+            -1: "#5c6773",
+             0: "#364f6b",
+             1: "#ff8f40",
+             2: "#ffb454",
+             3: "#d2a6ff",
+             4: "#aad94c",
+             5: "#f07178",
+             6: "#59c2ff",
+             7: "#c2b092",
+             8: "#95e6cb",
+             9: "#b8cfe6"
+        }
+    },
+    "github-dark": {
+        "name": "GitHub Dark",
+        "bg": "#0d1117",
+        "text": "#c9d1d9",
+        "subtext": "#8b949e",
+        "dim": "#21262d",
+        "line": "#0d1117",
+        "unfilled": "#05070a",
+        "unmatched": "#484f58",
+        "palette": {
+            -2: "#05070a",
+            -1: "#484f58",
+             0: "#1f6feb",
+             1: "#db6d28",
+             2: "#d29922",
+             3: "#bc8cff",
+             4: "#2ea043",
+             5: "#f85149",
+             6: "#58a6ff",
+             7: "#8b949e",
+             8: "#39c5bb",
+             9: "#a5d6ff"
+        }
+    },
+    "abyss": {
+        "name": "Abyss",
+        "bg": "#000c18",
+        "text": "#80a4db",
+        "subtext": "#5e84be",
+        "dim": "#051525",
+        "line": "#000c18",
+        "unfilled": "#000810",
+        "unmatched": "#1f385c",
+        "palette": {
+            -2: "#000810",
+            -1: "#1f385c",
+             0: "#0f2b48",
+             1: "#ff9f43",
+             2: "#fed330",
+             3: "#8854d0",
+             4: "#20bf6b",
+             5: "#eb3b5a",
+             6: "#0fb9b1",
+             7: "#4b6584",
+             8: "#45aaf2",
+             9: "#778ca3"
+        }
+    },
+    "black-ocean": {
+        "name": "Black Ocean",
+        "bg": "#000000",
+        "text": "#e2f1f8",
+        "subtext": "#90afc5",
+        "dim": "#121820",
+        "line": "#000000",
+        "unfilled": "#000000",
+        "unmatched": "#405060",
+        "palette": {
+            -2: "#000000",
+            -1: "#405060",
+             0: "#1a365d",
+             1: "#dd6b20",
+             2: "#d69e2e",
+             3: "#6b46c1",
+             4: "#2f855a",
+             5: "#e53e3e",
+             6: "#319795",
+             7: "#718096",
+             8: "#3182ce",
+             9: "#a0aec0"
+        }
+    }
 }
 
 TAG_TO_CATEGORY: Dict[str, int] = {
@@ -875,20 +1116,10 @@ class HeatmapGenerator:
         # Sort dates: oldest top, newest bottom
         pivot_df = pivot_df.sort_index()
 
-        mnemosyne_palette = {
-            -2: "#1a1b26", # Unfilled / Blank (matches canvas background)
-            -1: "#565f89", # Unmatched text (soft neutral slate, NOT red)
-             0: "#1a237e", # Sleep (Deep Blue)
-             1: "#e65100", # Study (Dark Orange)
-             2: "#fbc02d", # School (Yellow)
-             3: "#4a148c", # Projects (Deep Purple)
-             4: "#1b5e20", # Exercise (Dark Green)
-             5: "#e91e63", # Social (Pink)
-             6: "#03a9f4", # Rest & Recuperation (Light Blue)
-             7: "#795548", # Chores (Brown)
-             8: "#009688", # Travel (Teal)
-             9: "#9e9e9e"  # Miscellaneous (Grey)
-        }
+        theme_style = THEME_HEATMAP_STYLES.get("tokyo-night", {})
+        mnemosyne_palette = dict(theme_style.get("palette", DEFAULT_PALETTE))
+        mnemosyne_palette[-2] = theme_style.get("unfilled", "#16161e")
+        mnemosyne_palette[-1] = theme_style.get("unmatched", "#565f89")
 
         sorted_keys = sorted(mnemosyne_palette.keys())
         cmap = mcolors.ListedColormap([mnemosyne_palette[k] for k in sorted_keys])
@@ -1002,26 +1233,17 @@ class HeatmapGenerator:
                 pivot_df[i] = -2
         pivot_df = pivot_df[sorted(pivot_df.columns)].sort_index()
 
-        mnemosyne_palette = {
-            -2: bg_col,    # Unfilled / Blank (matches theme canvas background)
-            -1: "#565f89", # Unmatched text (soft neutral slate, NOT red)
-             0: "#1a237e",
-             1: "#e65100",
-             2: "#fbc02d",
-             3: "#4a148c",
-             4: "#1b5e20",
-             5: "#e91e63",
-             6: "#03a9f4",
-             7: "#795548",
-             8: "#009688",
-             9: "#9e9e9e"
-        }
+        unfilled_col = theme_style.get("unfilled", bg_col)
+        unmatched_col = theme_style.get("unmatched", "#565f89")
+        raw_palette = theme_style.get("palette", DEFAULT_PALETTE)
 
         # If category isolation is enabled, dim others using theme dim color
         palette_to_use = {}
-        for k, v in mnemosyne_palette.items():
+        for k, v in raw_palette.items():
             if k == -2:
-                palette_to_use[k] = bg_col  # Unfilled always remains transparent background
+                palette_to_use[k] = unfilled_col  # Unfilled always remains transparent/canvas
+            elif k == -1:
+                palette_to_use[k] = unmatched_col
             elif highlight_category is not None:
                 if k == highlight_category:
                     palette_to_use[k] = v
@@ -1200,7 +1422,7 @@ def get_heatmap(
     range: str = Query("all", pattern=r"^(7d|14d|30d|90d|all)$"),
     category: Optional[int] = Query(None),
     date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    theme: str = Query("tokyo-night")
+    theme: str = Query("tokyo-night", pattern=r"^(tokyo-night|catppuccin|nordic-frost|cyberpunk|warm-earth|monochrome|abyss-ocean|ayu-dark|github-dark|abyss|black-ocean)$")
 ):
     # If dynamic range, category isolation, or custom theme is requested:
     if range != "all" or category is not None or theme != "tokyo-night":
@@ -1235,6 +1457,23 @@ def get_heatmap(
             }
         )
     raise HTTPException(status_code=404, detail="Heatmap could not be generated yet.")
+
+@app.get("/api/heatmap/palettes")
+def get_heatmap_palettes():
+    """Return all available heatmap themes with their color definitions and display names."""
+    themes_list = []
+    for k, v in THEME_HEATMAP_STYLES.items():
+        themes_list.append({
+            "id": k,
+            "name": v.get("name", k.replace("-", " ").title()),
+            "bg": v["bg"],
+            "text": v["text"],
+            "dim": v["dim"],
+            "unfilled": v.get("unfilled", v["bg"]),
+            "unmatched": v.get("unmatched", "#565f89"),
+            "palette": v.get("palette", {})
+        })
+    return {"themes": themes_list}
 
 @app.get("/api/heatmap/status")
 def get_heatmap_status():

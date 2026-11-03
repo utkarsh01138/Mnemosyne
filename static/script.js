@@ -22,6 +22,127 @@
     '9': { name: 'Miscellaneous', color: '#9e9e9e' }
   };
 
+  // --- Curated Heatmap Palettes (Tokyo Midnight, Catppuccin Pastel, Nordic Frost, etc.) ---
+  const HEATMAP_PALETTES = {
+    'tokyo-night': {
+      '-1': '#565f89',
+      '0': '#3d59a1',
+      '1': '#ff9e64',
+      '2': '#e0af68',
+      '3': '#bb9af7',
+      '4': '#9ece6a',
+      '5': '#f7768e',
+      '6': '#7dcfff',
+      '7': '#cfc9c2',
+      '8': '#2ac3de',
+      '9': '#7aa2f7'
+    },
+    'catppuccin': {
+      '-1': '#6c7086',
+      '0': '#89b4fa',
+      '1': '#fab387',
+      '2': '#f9e2af',
+      '3': '#cba6f7',
+      '4': '#a6e3a1',
+      '5': '#f38ba8',
+      '6': '#89dceb',
+      '7': '#eba0ac',
+      '8': '#94e2d5',
+      '9': '#b4befe'
+    },
+    'nordic-frost': {
+      '-1': '#4c566a',
+      '0': '#5e81ac',
+      '1': '#d08770',
+      '2': '#ebcb8b',
+      '3': '#b48ead',
+      '4': '#a3be8c',
+      '5': '#bf616a',
+      '6': '#88c0d0',
+      '7': '#81a1c1',
+      '8': '#8fbcbb',
+      '9': '#e5e9f0'
+    },
+    'cyberpunk': {
+      '-1': '#414868',
+      '0': '#2e1065',
+      '1': '#ff6b00',
+      '2': '#ffd600',
+      '3': '#a855f7',
+      '4': '#00e676',
+      '5': '#ff007f',
+      '6': '#00e5ff',
+      '7': '#ff5252',
+      '8': '#05ffa1',
+      '9': '#7000ff'
+    },
+    'warm-earth': {
+      '-1': '#5c4d44',
+      '0': '#3c4858',
+      '1': '#dd6b20',
+      '2': '#d69e2e',
+      '3': '#805ad5',
+      '4': '#38a169',
+      '5': '#c53030',
+      '6': '#319795',
+      '7': '#b7791f',
+      '8': '#4fd1c5',
+      '9': '#a0aec0'
+    },
+    'monochrome': {
+      '-1': '#333333',
+      '0': '#27272a',
+      '1': '#e2e8f0',
+      '2': '#cbd5e1',
+      '3': '#94a3b8',
+      '4': '#64748b',
+      '5': '#ffffff',
+      '6': '#475569',
+      '7': '#3f3f46',
+      '8': '#78716c',
+      '9': '#52525b'
+    },
+    'abyss-ocean': {
+      '-1': '#1f385c',
+      '0': '#0f2b48',
+      '1': '#ff9f43',
+      '2': '#fed330',
+      '3': '#8854d0',
+      '4': '#20bf6b',
+      '5': '#eb3b5a',
+      '6': '#0fb9b1',
+      '7': '#4b6584',
+      '8': '#45aaf2',
+      '9': '#778ca3'
+    },
+    'ayu-dark': {
+      '-1': '#5c6773',
+      '0': '#364f6b',
+      '1': '#ff8f40',
+      '2': '#ffb454',
+      '3': '#d2a6ff',
+      '4': '#aad94c',
+      '5': '#f07178',
+      '6': '#59c2ff',
+      '7': '#c2b092',
+      '8': '#95e6cb',
+      '9': '#b8cfe6'
+    },
+    'github-dark': {
+      '-1': '#484f58',
+      '0': '#1f6feb',
+      '1': '#db6d28',
+      '2': '#d29922',
+      '3': '#bc8cff',
+      '4': '#2ea043',
+      '5': '#f85149',
+      '6': '#58a6ff',
+      '7': '#8b949e',
+      '8': '#39c5bb',
+      '9': '#a5d6ff'
+    }
+  };
+
   // --- Global State ---
   let currentDate = '';
   let dayBlocks = [];
@@ -43,6 +164,7 @@
 
   // Theme State
   let currentTheme = localStorage.getItem('mnemosyne_theme') || 'tokyo-night';
+  let currentHeatmapTheme = localStorage.getItem('mnemosyne_heatmap_theme') || 'tokyo-night';
 
   // Navigation & Analytics State
   let activeNavBlockIndex = null;
@@ -226,15 +348,17 @@
   function renderLegend() {
     categoriesLegend.innerHTML = '';
     const sortedKeys = Object.keys(categoryInfo).map(Number).sort((a, b) => a - b);
+    const activePalette = HEATMAP_PALETTES[currentHeatmapTheme] || {};
     sortedKeys.forEach(code => {
       const info = categoryInfo[code] || MNEMOSYNE_PALETTE[code];
+      const color = activePalette[code] || info.color;
       const item = document.createElement('div');
       item.className = 'legend-item';
       if (heatmapCategoryFilter === code) {
         item.classList.add('isolated-active');
       }
       item.innerHTML = `
-        <span class="legend-swatch" style="background-color: ${info.color}"></span>
+        <span class="legend-swatch" style="background-color: ${color}"></span>
         <span>${info.name}</span>
       `;
       item.title = `Click to isolate ${info.name} on heatmap`;
@@ -1051,6 +1175,17 @@
     activePaneId = paneId;
     wsTabs.forEach(t => t.classList.toggle('active', t.dataset.pane === paneId));
     wsPanes.forEach(p => p.classList.toggle('active', p.id === paneId));
+
+    // Heatmap theme picker is ONLY visible when on the Heatmap tab
+    const heatmapHeaderWrap = document.getElementById('heatmap-theme-header-wrap');
+    if (heatmapHeaderWrap) {
+      if (paneId === 'pane-heatmap') {
+        heatmapHeaderWrap.classList.remove('hidden');
+      } else {
+        heatmapHeaderWrap.classList.add('hidden');
+      }
+    }
+
     refreshActivePane();
   }
 
@@ -1301,15 +1436,53 @@
       themeSelect.value = currentTheme;
     }
     localStorage.setItem('mnemosyne_theme', currentTheme);
-    // Refresh heatmap with the current theme styling
+  }
+
+  // ==========================================================================
+  // Dedicated Heatmap Palette Switching System
+  // ==========================================================================
+  function applyHeatmapTheme(themeName) {
+    currentHeatmapTheme = themeName || 'tokyo-night';
+    localStorage.setItem('mnemosyne_heatmap_theme', currentHeatmapTheme);
+    const headerSelect = document.getElementById('heatmap-theme-select');
+    const subbarSelect = document.getElementById('heatmap-theme-subbar-select');
+    if (headerSelect) headerSelect.value = currentHeatmapTheme;
+    if (subbarSelect) subbarSelect.value = currentHeatmapTheme;
+
+    renderLegend();
     updateHeatmapImage();
+    const formattedName = currentHeatmapTheme.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+    showToast(`Heatmap Palette: ${formattedName}`);
+  }
+
+  function initHeatmapThemePickers() {
+    const headerSelect = document.getElementById('heatmap-theme-select');
+    const subbarSelect = document.getElementById('heatmap-theme-subbar-select');
+    if (headerSelect) {
+      headerSelect.value = currentHeatmapTheme;
+      headerSelect.addEventListener('change', (e) => applyHeatmapTheme(e.target.value));
+    }
+    if (subbarSelect) {
+      subbarSelect.value = currentHeatmapTheme;
+      subbarSelect.addEventListener('change', (e) => applyHeatmapTheme(e.target.value));
+    }
+
+    // Ensure header picker visibility matches active pane
+    const heatmapHeaderWrap = document.getElementById('heatmap-theme-header-wrap');
+    if (heatmapHeaderWrap) {
+      if (activePaneId === 'pane-heatmap') {
+        heatmapHeaderWrap.classList.remove('hidden');
+      } else {
+        heatmapHeaderWrap.classList.add('hidden');
+      }
+    }
   }
 
   // ==========================================================================
   // Pane 2: Scoped Heatmap (With Range Selectors & Category Isolation)
   // ==========================================================================
   function updateHeatmapImage() {
-    let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&theme=${encodeURIComponent(currentTheme)}&t=${Date.now()}`;
+    let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&theme=${encodeURIComponent(currentHeatmapTheme)}&t=${Date.now()}`;
     if (heatmapCategoryFilter !== null) {
       url += `&category=${heatmapCategoryFilter}`;
     }
@@ -2666,6 +2839,7 @@
   async function init() {
     // Immediately apply saved or default theme
     applyTheme(currentTheme);
+    initHeatmapThemePickers();
 
     initEvents();
     initWallpaper();

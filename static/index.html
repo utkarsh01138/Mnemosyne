@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3.3">
+  <link rel="stylesheet" href="/static/style.css?v=3.5">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -68,6 +68,22 @@
           <option value="black-ocean">Black Ocean</option>
           <option value="github-dark">GitHub Dark Default</option>
           <option value="catppuccin">Catppuccin Mocha</option>
+        </select>
+      </div>
+
+      <!-- Dedicated Heatmap Palette Selector (ONLY visible when Heatmap tab is active) -->
+      <div id="heatmap-theme-header-wrap" class="theme-picker-wrap heatmap-picker-wrap hidden" title="Switch Heatmap Color Palette">
+        <span class="theme-icon" aria-hidden="true">🗺️</span>
+        <select id="heatmap-theme-select" class="theme-select" aria-label="Select Heatmap Palette">
+          <option value="tokyo-night">Heatmap: Tokyo Midnight</option>
+          <option value="catppuccin">Heatmap: Catppuccin Pastel</option>
+          <option value="nordic-frost">Heatmap: Nordic Frost</option>
+          <option value="cyberpunk">Heatmap: Cyberpunk Neon</option>
+          <option value="warm-earth">Heatmap: Warm Earth</option>
+          <option value="monochrome">Heatmap: Monochrome Slate</option>
+          <option value="abyss-ocean">Heatmap: Abyss Ocean</option>
+          <option value="ayu-dark">Heatmap: Ayu Dark</option>
+          <option value="github-dark">Heatmap: GitHub Dark</option>
         </select>
       </div>
 
@@ -227,6 +243,20 @@
             <button class="scope-btn" data-range="all">All Time</button>
           </div>
           <div class="heatmap-tools">
+            <div class="theme-picker-wrap heatmap-subbar-wrap" title="Switch Heatmap Color Palette">
+              <span class="theme-icon" aria-hidden="true">🎨</span>
+              <select id="heatmap-theme-subbar-select" class="theme-select" aria-label="Select Heatmap Palette">
+                <option value="tokyo-night">Tokyo Midnight</option>
+                <option value="catppuccin">Catppuccin Pastel</option>
+                <option value="nordic-frost">Nordic Frost</option>
+                <option value="cyberpunk">Cyberpunk Neon</option>
+                <option value="warm-earth">Warm Earth</option>
+                <option value="monochrome">Monochrome Slate</option>
+                <option value="abyss-ocean">Abyss Ocean</option>
+                <option value="ayu-dark">Ayu Dark</option>
+                <option value="github-dark">GitHub Dark</option>
+              </select>
+            </div>
             <button id="btn-clear-category-filter" class="tool-btn small-btn hidden" title="Show all categories">
               ✕ Clear Filter
             </button>
@@ -623,6 +653,6 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=3.3"></script>
+  <script src="/static/script.js?v=3.5"></script>
 </body>
 </html>

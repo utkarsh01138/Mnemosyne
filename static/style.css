@@ -421,6 +421,11 @@ body {
   border-color: var(--border-strong);
 }
 
+/* Global Hidden Utility */
+.hidden {
+  display: none !important;
+}
+
 /* Theme Picker Dropdown in Header */
 .theme-picker-wrap {
   display: flex;
@@ -431,6 +436,27 @@ body {
   border-radius: 6px;
   padding: 4px 10px;
   transition: all 0.15s ease;
+}
+
+.theme-picker-wrap.hidden {
+  display: none !important;
+}
+
+.heatmap-picker-wrap {
+  border-color: rgba(122, 162, 247, 0.25);
+  background: rgba(122, 162, 247, 0.08);
+}
+
+.heatmap-picker-wrap:hover {
+  border-color: rgba(122, 162, 247, 0.45);
+  background: rgba(122, 162, 247, 0.15);
+}
+
+.heatmap-subbar-wrap {
+  padding: 3px 8px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
 }
 
 .theme-picker-wrap:hover,
