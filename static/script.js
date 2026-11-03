@@ -836,15 +836,22 @@
       activeInputEl = inputEl;
       activeInputIndex = blockIdx;
       activeInputDate = targetDate;
-      if (inputEl.value.trim().length > 0) {
-        triggerAutocomplete();
-      }
+      // Immediately open smart suggestions when clicking or focusing any cell
+      triggerAutocomplete(0);
+    });
+
+    inputEl.addEventListener('click', () => {
+      activeInputEl = inputEl;
+      activeInputIndex = blockIdx;
+      activeInputDate = targetDate;
+      triggerAutocomplete(0);
     });
   }
 
-  function triggerAutocomplete() {
+  function triggerAutocomplete(delay = 120) {
     if (acDebounceTimer) clearTimeout(acDebounceTimer);
-    acDebounceTimer = setTimeout(async () => {
+
+    const executeFetch = async () => {
       if (!activeInputEl) return;
       const val = activeInputEl.value;
 
@@ -869,7 +876,13 @@
       } catch (err) {
         console.warn('Autocomplete fetch failed:', err);
       }
-    }, 120);
+    };
+
+    if (delay === 0) {
+      executeFetch();
+    } else {
+      acDebounceTimer = setTimeout(executeFetch, delay);
+    }
   }
 
   function renderAutocomplete(data, query, isTagTyping = false) {
@@ -922,7 +935,7 @@
     if (hasTags) {
       const secHeader = document.createElement('div');
       secHeader.className = 'ac-section-header';
-      secHeader.textContent = isTagTyping ? '🏷️ Tag Suggestions' : '🏷️ Matching Tags';
+      secHeader.textContent = isTagTyping ? '🏷️ Tag Suggestions' : (!query ? '🏷️ Frequent Tags' : '🏷️ Matching Tags');
       autocompleteDropdown.appendChild(secHeader);
 
       data.matching_tags.slice(0, 10).forEach(tagItem => {
@@ -1185,6 +1198,13 @@
         content.appendChild(dot);
         content.appendChild(input);
         cell.appendChild(content);
+
+        cell.addEventListener('click', (e) => {
+          if (e.target !== input) {
+            input.focus();
+          }
+        });
+
         td.appendChild(cell);
         tr.appendChild(td);
       });
