@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3.1">
+  <link rel="stylesheet" href="/static/style.css?v=3.2">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -187,10 +187,10 @@
             <button id="btn-next-week" class="nav-btn small-btn">Next ▶</button>
           </div>
           <div class="grid-view-selector" id="grid-view-selector">
-            <button class="grid-view-btn active" data-grid-view="calendar" title="Calendar Week (Monday → Sunday)">Mon–Sun</button>
+            <button class="grid-view-btn active" data-grid-view="calendar" id="btn-view-forward7" title="Dynamic 7 days starting from selected date (Today → Today+6, e.g. Tue–Mon)">Today+6</button>
             <button class="grid-view-btn" data-grid-view="sunday" title="Calendar Week (Sunday → Saturday)">Sun–Sat</button>
-            <button class="grid-view-btn" data-grid-view="rolling7" title="7 continuous days from selected date">7 Days</button>
-            <button class="grid-view-btn" data-grid-view="days3" title="3-day focused view">3 Days</button>
+            <button class="grid-view-btn" data-grid-view="rolling7" title="Trailing 7 continuous days ending on selected date">7 Days</button>
+            <button class="grid-view-btn" data-grid-view="days3" title="3-day focused view (Yesterday, Today, Tomorrow)">3 Days</button>
           </div>
           <div class="subbar-tools">
             <span class="pane-hint">Click any cell to edit or jump timeline</span>
@@ -474,6 +474,32 @@
           </div>
         </div>
       </div>
+      <div class="modal-footer shortcuts-modal-footer">
+        <button id="btn-start-tutorial" class="tutorial-launch-btn">🚀 Launch Guided Tutorial</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Guided Walkthrough Modal -->
+  <div id="tutorial-modal" class="modal-backdrop hidden">
+    <div class="modal-card tutorial-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3 id="tutorial-step-title">Guided Walkthrough</h3>
+          <p id="tutorial-step-subtitle">Mastering Project Mnemosyne v2</p>
+        </div>
+        <button id="btn-close-tutorial" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body tutorial-body">
+        <div id="tutorial-content" class="tutorial-content"></div>
+      </div>
+      <div class="modal-footer tutorial-footer">
+        <div class="tutorial-indicators" id="tutorial-indicators"></div>
+        <div class="tutorial-actions">
+          <button id="btn-tutorial-prev" class="tool-btn small-btn">Previous</button>
+          <button id="btn-tutorial-next" class="btn-primary-action small-btn">Next</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -541,6 +567,53 @@
           <span class="search-icon">🔍</span>
           <input type="text" id="tag-directory-search-input" placeholder="Search tags or categories (e.g. #math, study, gym)..." autocomplete="off">
           <button id="btn-clear-tag-search" class="clear-search-btn hidden">&times;</button>
+          <button id="btn-open-tag-editor" class="tool-btn add-tag-btn" title="Add a new custom tag or reassign an existing tag">✏️ + Add / Edit Tag</button>
+        </div>
+
+        <!-- Inline Tag Editor Panel -->
+        <div id="tag-editor-panel" class="tag-editor-panel hidden">
+          <div class="tag-editor-header">
+            <h4 id="tag-editor-heading">Add or Shift Tag Category</h4>
+            <button id="btn-close-tag-editor" class="modal-close-btn">&times;</button>
+          </div>
+          <div class="tag-editor-form">
+            <div class="form-row-grid">
+              <div class="form-group">
+                <label for="tag-editor-name">Tag Name</label>
+                <div class="input-with-hash">
+                  <span class="hash-prefix">#</span>
+                  <input type="text" id="tag-editor-name" placeholder="e.g. robotics, reading, homework" autocomplete="off">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="tag-editor-category">Target Category Folder</label>
+                <select id="tag-editor-category" class="tag-category-select">
+                  <option value="0">0: Sleep</option>
+                  <option value="1">1: Study</option>
+                  <option value="2">2: School</option>
+                  <option value="3">3: Projects</option>
+                  <option value="4">4: Exercise</option>
+                  <option value="5">5: Social</option>
+                  <option value="6">6: Rest & Recuperation</option>
+                  <option value="7">7: Chores</option>
+                  <option value="8">8: Travel</option>
+                  <option value="9">9: Miscellaneous</option>
+                  <option value="-1">-1: Unmatched / Error</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group-checkbox">
+              <label>
+                <input type="checkbox" id="tag-editor-reclassify" checked>
+                <span>Reclassify all past log entries containing this tag</span>
+              </label>
+            </div>
+            <div class="tag-editor-actions">
+              <button id="btn-save-tag-edit" class="btn-primary-action small-btn">Save & Update Logs</button>
+              <button id="btn-cancel-tag-edit" class="batch-btn cancel-btn small-btn">Cancel</button>
+              <button id="btn-delete-custom-tag" class="batch-btn cancel-btn small-btn hidden" style="color: #ff4d6d; border-color: rgba(255,77,109,0.4);">Reset to Default</button>
+            </div>
+          </div>
         </div>
 
         <div class="tag-directory-grid" id="tag-directory-grid">
@@ -550,6 +623,6 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=3.1"></script>
+  <script src="/static/script.js?v=3.2"></script>
 </body>
 </html>

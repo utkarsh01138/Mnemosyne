@@ -3,6 +3,7 @@ import collections
 import csv
 import datetime
 import io
+import json
 import os
 import re
 import subprocess
@@ -18,12 +19,13 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 CSV_PATH = os.path.join(BASE_DIR, "time_logs.csv")
 HEATMAP_PATH = os.path.join(STATIC_DIR, "heatmap.png")
+TAGS_CUSTOM_FILE = os.path.join(BASE_DIR, "tags_custom.json")
 
 # --- Constants & Taxonomy ---
 TAG_REGEX = re.compile(r'#([a-zA-Z0-9_&]+)')
@@ -124,6 +126,33 @@ TAG_TO_CATEGORY: Dict[str, int] = {
     'meal': 9, 'lunch': 9, 'waiting': 9, 'misc': 9, 'dinner': 9, 'brekkie': 9,
     'snacks': 9, 'coffee': 9, 'snack': 9, 'desert': 9
 }
+
+CANONICAL_TAG_TO_CATEGORY: Dict[str, int] = dict(TAG_TO_CATEGORY)
+
+def load_custom_tags() -> Dict[str, int]:
+    """Load user-defined and overridden tag mappings from tags_custom.json."""
+    if os.path.exists(TAGS_CUSTOM_FILE):
+        try:
+            with open(TAGS_CUSTOM_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return {str(k).lower(): int(v) for k, v in data.items()}
+        except Exception as e:
+            print(f"Warning: could not read {TAGS_CUSTOM_FILE}: {e}")
+    return {}
+
+def save_custom_tags(custom_tags: Dict[str, int]):
+    """Save user-defined and overridden tag mappings to tags_custom.json."""
+    try:
+        temp_file = TAGS_CUSTOM_FILE + ".tmp"
+        with open(temp_file, "w", encoding="utf-8") as f:
+            json.dump(custom_tags, f, indent=2)
+        os.replace(temp_file, TAGS_CUSTOM_FILE)
+    except Exception as e:
+        print(f"Error saving custom tags: {e}")
+
+# Apply custom tag additions and overrides
+TAG_TO_CATEGORY.update(load_custom_tags())
 
 def get_standard_time_label(block_index: int) -> str:
     """Generate time label like '0000 - 0030' for block index 0..47."""
@@ -305,10 +334,11 @@ class DataEngine:
             date_list = [dt - datetime.timedelta(days=1), dt, dt + datetime.timedelta(days=1)]
             view_title = "3 Days"
         else:
-            # Default "calendar": Monday -> Sunday
-            monday = dt - datetime.timedelta(days=dt.weekday())
-            date_list = [monday + datetime.timedelta(days=i) for i in range(7)]
-            view_title = "Mon–Sun"
+            # Dynamic TODAY -> TODAY+6 (e.g. Tue -> Mon, Wed -> Tue)
+            date_list = [dt + datetime.timedelta(days=i) for i in range(7)]
+            start_w = date_list[0].strftime("%a")
+            end_w = date_list[-1].strftime("%a")
+            view_title = f"{start_w}–{end_w}"
 
         days_data = []
         for d_dt in date_list:
@@ -357,12 +387,36 @@ class DataEngine:
             "two_weeks_blocks": two_weeks_blocks
         }
 
-    def get_top_tags(self, limit: int = 10) -> List[dict]:
-        all_tags_series = self.df["all_tags_array"].dropna().astype(str)
+    def get_top_tags(self, limit: int = 10, days: int = 30, reference_date: Optional[str] = None) -> List[dict]:
+        """
+        Recommend frequent tags within a recent window (default Today-30 days).
+        Falls back to all-time dataset if recent period has sparse data.
+        """
+        df = self.df
+        if reference_date:
+            try:
+                ref_dt = datetime.date.fromisoformat(reference_date)
+            except Exception:
+                ref_dt = datetime.date.today()
+        else:
+            ref_dt = datetime.date.today()
+
+        cutoff_date = (ref_dt - datetime.timedelta(days=days)).isoformat()
+        recent_df = df[df["date"] >= cutoff_date] if not df.empty else df
+        
+        target_series = recent_df["all_tags_array"].dropna().astype(str) if not recent_df.empty else pd.Series(dtype=str)
         tag_list = []
-        for s in all_tags_series:
+        for s in target_series:
             if s:
                 tag_list.extend(s.split(";"))
+        
+        # If recent period has very few tags, blend or fallback to all-time
+        if len(set(tag_list)) < 3 and not df.empty:
+            all_tags_series = df["all_tags_array"].dropna().astype(str)
+            for s in all_tags_series:
+                if s:
+                    tag_list.extend(s.split(";"))
+
         tag_counts = collections.Counter(tag_list)
         
         results = []
@@ -377,6 +431,75 @@ class DataEngine:
                 "color": cat_info["color"]
             })
         return results
+
+    def reclassify_tag(self, tag: str, category_code: int, reclassify_historical: bool = True) -> int:
+        """
+        Add or reassign a tag to a new category, persisting to tags_custom.json.
+        Optionally re-evaluates and updates all historical blocks with this tag.
+        """
+        clean_tag = tag.lstrip("#").strip().lower()
+        if not clean_tag:
+            return 0
+        
+        # 1. Update in-memory mapping
+        TAG_TO_CATEGORY[clean_tag] = category_code
+        
+        # 2. Persist to tags_custom.json
+        custom_tags = load_custom_tags()
+        custom_tags[clean_tag] = category_code
+        save_custom_tags(custom_tags)
+        
+        # 3. Reclassify historical rows if requested
+        updated_count = 0
+        if reclassify_historical and not self.df.empty:
+            pattern = r'(?:^|;)' + re.escape(clean_tag) + r'(?:;|$)'
+            mask = self.df["all_tags_array"].astype(str).str.contains(pattern, na=False)
+            indices_to_update = self.df[mask].index
+            for idx in indices_to_update:
+                entry_text = str(self.df.at[idx, "entry"])
+                new_code, new_tags = parse_entry(entry_text)
+                self.df.at[idx, "primary_category_code"] = new_code
+                self.df.at[idx, "all_tags_array"] = new_tags
+                updated_count += 1
+            
+            if updated_count > 0:
+                temp_path = self.csv_path + ".tmp"
+                self.df.to_csv(temp_path, index=False, quoting=csv.QUOTE_MINIMAL)
+                os.replace(temp_path, self.csv_path)
+                
+        return updated_count
+
+    def remove_custom_tag(self, tag: str, reclassify_historical: bool = True) -> int:
+        """Remove custom override for a tag, restoring canonical taxonomy or unmapped."""
+        clean_tag = tag.lstrip("#").strip().lower()
+        custom_tags = load_custom_tags()
+        if clean_tag in custom_tags:
+            del custom_tags[clean_tag]
+            save_custom_tags(custom_tags)
+        
+        if clean_tag in CANONICAL_TAG_TO_CATEGORY:
+            TAG_TO_CATEGORY[clean_tag] = CANONICAL_TAG_TO_CATEGORY[clean_tag]
+        elif clean_tag in TAG_TO_CATEGORY:
+            del TAG_TO_CATEGORY[clean_tag]
+            
+        updated_count = 0
+        if reclassify_historical and not self.df.empty:
+            pattern = r'(?:^|;)' + re.escape(clean_tag) + r'(?:;|$)'
+            mask = self.df["all_tags_array"].astype(str).str.contains(pattern, na=False)
+            indices_to_update = self.df[mask].index
+            for idx in indices_to_update:
+                entry_text = str(self.df.at[idx, "entry"])
+                new_code, new_tags = parse_entry(entry_text)
+                self.df.at[idx, "primary_category_code"] = new_code
+                self.df.at[idx, "all_tags_array"] = new_tags
+                updated_count += 1
+            
+            if updated_count > 0:
+                temp_path = self.csv_path + ".tmp"
+                self.df.to_csv(temp_path, index=False, quoting=csv.QUOTE_MINIMAL)
+                os.replace(temp_path, self.csv_path)
+                
+        return updated_count
 
     def get_tag_directory(self) -> dict:
         """
@@ -402,6 +525,7 @@ class DataEngine:
         total_unique_tags = 0
         total_tag_instances = sum(tag_counts.values())
 
+        custom_tag_map = load_custom_tags()
         for code in target_codes:
             info = CATEGORY_INFO.get(code, CATEGORY_INFO[-1])
             tag_set = tags_by_cat.get(code, set())
@@ -421,7 +545,8 @@ class DataEngine:
                 tag_items.append({
                     "tag": t,
                     "count": cnt,
-                    "is_canonical": (t in TAG_TO_CATEGORY)
+                    "is_canonical": (t in CANONICAL_TAG_TO_CATEGORY),
+                    "is_custom": (t in custom_tag_map)
                 })
 
             folder_list.append({
@@ -616,9 +741,13 @@ class GitAutoSaver:
 
     def schedule_sync(self):
         self.status = "pending"
-        if self._timer_task and not self._timer_task.done():
-            self._timer_task.cancel()
-        self._timer_task = asyncio.create_task(self._debounced_wait_and_sync())
+        try:
+            loop = asyncio.get_running_loop()
+            if self._timer_task and not self._timer_task.done():
+                self._timer_task.cancel()
+            self._timer_task = loop.create_task(self._debounced_wait_and_sync())
+        except RuntimeError:
+            pass
 
     async def _debounced_wait_and_sync(self):
         try:
@@ -710,9 +839,13 @@ class HeatmapGenerator:
         self.version = 0
 
     def schedule_render(self):
-        if self._timer_task and not self._timer_task.done():
-            self._timer_task.cancel()
-        self._timer_task = asyncio.create_task(self._debounced_wait_and_render())
+        try:
+            loop = asyncio.get_running_loop()
+            if self._timer_task and not self._timer_task.done():
+                self._timer_task.cancel()
+            self._timer_task = loop.create_task(self._debounced_wait_and_render())
+        except RuntimeError:
+            pass
 
     async def _debounced_wait_and_render(self):
         try:
@@ -998,6 +1131,11 @@ class BatchUpdateRequest(BaseModel):
     date: str
     updates: List[BlockUpdate]
 
+class TagEditRequest(BaseModel):
+    tag: str
+    category_code: int = Field(..., ge=-1, le=9)
+    reclassify_historical: bool = True
+
 
 # --- API Routes ---
 @app.get("/")
@@ -1034,7 +1172,7 @@ async def upsert_blocks(payload: BatchUpdateRequest):
 @app.get("/api/week")
 def get_week(
     date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    view: str = Query("calendar", pattern=r"^(calendar|sunday|rolling7|days3)$")
+    view: str = Query("calendar", pattern=r"^(calendar|forward7|sunday|rolling7|days3)$")
 ):
     return data_engine.get_week_matrix(date, view_mode=view)
 
@@ -1130,14 +1268,70 @@ def get_categories():
     }
 
 @app.get("/api/top-tags")
-def get_top_tags(limit: int = Query(10, ge=1, le=50)):
+def get_top_tags(
+    limit: int = Query(10, ge=1, le=50),
+    days: int = Query(30, ge=1, le=365),
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+):
     return {
-        "tags": data_engine.get_top_tags(limit=limit)
+        "tags": data_engine.get_top_tags(limit=limit, days=days, reference_date=date)
     }
 
 @app.get("/api/tags/directory")
 def get_tag_directory():
     return data_engine.get_tag_directory()
+
+@app.post("/api/tags/edit")
+async def edit_tag(payload: TagEditRequest):
+    clean_tag = payload.tag.lstrip("#").strip().lower()
+    if not clean_tag:
+        raise HTTPException(status_code=400, detail="Tag name cannot be empty")
+    
+    updated_count = data_engine.reclassify_tag(
+        tag=clean_tag,
+        category_code=payload.category_code,
+        reclassify_historical=payload.reclassify_historical
+    )
+    
+    # Trigger debounced re-renders & sync
+    heatmap_gen.schedule_render()
+    git_saver.schedule_sync()
+    
+    cat_info = CATEGORY_INFO.get(payload.category_code, CATEGORY_INFO[-1])
+    return {
+        "success": True,
+        "tag": clean_tag,
+        "category_code": payload.category_code,
+        "category_name": cat_info["name"],
+        "category_color": cat_info["color"],
+        "updated_blocks_count": updated_count
+    }
+
+@app.get("/api/tags/custom")
+def get_custom_tags():
+    return {
+        "custom_tags": load_custom_tags()
+    }
+
+@app.delete("/api/tags/custom/{tag}")
+async def delete_custom_tag(tag: str, reclassify: bool = Query(True)):
+    clean_tag = tag.lstrip("#").strip().lower()
+    if not clean_tag:
+        raise HTTPException(status_code=400, detail="Tag name cannot be empty")
+        
+    updated_count = data_engine.remove_custom_tag(clean_tag, reclassify_historical=reclassify)
+    heatmap_gen.schedule_render()
+    git_saver.schedule_sync()
+    
+    restored_code = TAG_TO_CATEGORY.get(clean_tag, -1)
+    cat_info = CATEGORY_INFO.get(restored_code, CATEGORY_INFO[-1])
+    return {
+        "success": True,
+        "tag": clean_tag,
+        "restored_category_code": restored_code,
+        "restored_category_name": cat_info["name"],
+        "updated_blocks_count": updated_count
+    }
 
 @app.get("/analytics/search")
 def analytics_search(

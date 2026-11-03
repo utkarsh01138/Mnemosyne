@@ -331,11 +331,11 @@
     }
   }
 
-  // --- Quick-Tap Frequent Tags ---
+  // --- Quick-Tap Frequent Tags (Today - 30 Days) ---
   async function loadQuickTags() {
     if (!quickTagsList) return;
     try {
-      const res = await fetch('/api/top-tags?limit=10');
+      const res = await fetch(`/api/top-tags?limit=10&days=30&date=${encodeURIComponent(currentDate)}`);
       if (!res.ok) return;
       const data = await res.json();
       topTagsCache = data.tags || [];
@@ -417,6 +417,7 @@
       const data = await res.json();
       dayBlocks = data.blocks || [];
       renderDailyTimeline();
+      loadQuickTags();
 
       // Refresh whichever pane is currently visible
       refreshActivePane();
@@ -821,6 +822,7 @@
       } else if (e.key === 'Enter') {
         if (selectedAcIndex >= 0 && selectedAcIndex < acItems.length) {
           e.preventDefault();
+          e.stopPropagation();
           selectAutocompleteItem(acItems[selectedAcIndex]);
         } else {
           hideAutocomplete();
@@ -876,8 +878,9 @@
     acItems = [];
     autocompleteDropdown.innerHTML = '';
 
-    const hasLastWeek = !isTagTyping && !!data.last_week_entry;
-    const hasRecurrence = !isTagTyping && data.recurrence_suggestions && data.recurrence_suggestions.length > 0;
+    const isBatchMode = (activeInputIndex === null);
+    const hasLastWeek = !isBatchMode && !isTagTyping && !!data.last_week_entry;
+    const hasRecurrence = !isBatchMode && !isTagTyping && data.recurrence_suggestions && data.recurrence_suggestions.length > 0;
     const hasTags = data.matching_tags && data.matching_tags.length > 0;
 
     if (!hasLastWeek && !hasRecurrence && !hasTags) {
@@ -930,10 +933,16 @@
       });
     }
 
-    // Position dropdown under active input
+    // Position dropdown under active input (or flip above if near screen bottom)
     const rect = activeInputEl.getBoundingClientRect();
-    autocompleteDropdown.style.left = `${rect.left + window.scrollX}px`;
-    autocompleteDropdown.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    const dropdownHeight = 220;
+    if (rect.bottom + dropdownHeight > window.innerHeight) {
+      autocompleteDropdown.style.left = `${rect.left + window.scrollX}px`;
+      autocompleteDropdown.style.top = `${rect.top + window.scrollY - dropdownHeight - 6}px`;
+    } else {
+      autocompleteDropdown.style.left = `${rect.left + window.scrollX}px`;
+      autocompleteDropdown.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    }
     autocompleteDropdown.style.minWidth = `${Math.max(260, rect.width)}px`;
     autocompleteDropdown.classList.remove('hidden');
 
@@ -1063,6 +1072,24 @@
     if (!weeklyData || !weeklyData.days) return;
 
     weeklyRangeLabel.textContent = weeklyData.range_label || `Range: ${weeklyData.week_start} → ${weeklyData.week_end}`;
+
+    // Update dynamic Today+6 button with exact weekday range (e.g. Tue–Mon)
+    const btnForward7 = document.getElementById('btn-view-forward7');
+    if (btnForward7) {
+      if (weeklyData.days && weeklyData.days.length >= 7 && (gridHorizonView === 'calendar' || gridHorizonView === 'forward7')) {
+        const startW = weeklyData.days[0].weekday_short;
+        const endW = weeklyData.days[6].weekday_short;
+        btnForward7.textContent = `${startW}–${endW}`;
+        btnForward7.title = `Forward 7 days starting from selected date (${weeklyData.days[0].date} → ${weeklyData.days[6].date})`;
+      } else {
+        const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
+        const refD = new Date(y, m - 1, d);
+        const endD = new Date(y, m - 1, d + 6);
+        const sW = refD.toLocaleDateString('en-US', { weekday: 'short' });
+        const eW = endD.toLocaleDateString('en-US', { weekday: 'short' });
+        btnForward7.textContent = `${sW}–${eW}`;
+      }
+    }
 
     // 1. Build Header Row
     weeklyTableHeaderRow.innerHTML = '<th class="time-col-header">Time Block</th>';
@@ -1706,8 +1733,13 @@
     // Batch Actions
     btnBatchApply.addEventListener('click', applyBatchSelection);
     btnBatchCancel.addEventListener('click', clearSelection);
+    bindAutocompleteToInput(batchEntryInput, null, currentDate);
     batchEntryInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
+        if (!autocompleteDropdown.classList.contains('hidden') && selectedAcIndex >= 0) {
+          // Autocomplete takes precedence
+          return;
+        }
         e.preventDefault();
         applyBatchSelection();
       } else if (e.key === 'Escape') {
@@ -2199,16 +2231,24 @@
         tagsWrap.appendChild(emptyMsg);
       } else {
         matchingTags.forEach(tagItem => {
-          const chip = document.createElement('button');
+          const chip = document.createElement('div');
           chip.className = 'folder-tag-chip';
+          const customBadge = tagItem.is_custom ? '<span class="custom-tag-badge">custom</span>' : '';
           chip.innerHTML = `
-            <span>#${escapeHtml(tagItem.tag)}</span>
+            <span class="folder-tag-name">#${escapeHtml(tagItem.tag)}</span>
+            ${customBadge}
             <span class="folder-tag-count">${tagItem.count}x</span>
+            <span class="tag-edit-icon" title="Edit or shift category for #${tagItem.tag}">✏️</span>
           `;
-          chip.title = `Click to copy #${tagItem.tag} (or insert into active block)`;
+          chip.title = `Click to copy #${tagItem.tag} | ✏️ Click pencil to edit category`;
 
           chip.addEventListener('click', (e) => {
-            e.stopPropagation();
+            if (e.target && e.target.classList.contains('tag-edit-icon')) {
+              e.stopPropagation();
+              openTagEditor(tagItem.tag, folder.category_code, !!tagItem.is_custom);
+              return;
+            }
+
             // 1. Copy to clipboard
             navigator.clipboard.writeText(`#${tagItem.tag}`).catch(() => {});
             chip.classList.add('active-copied');
@@ -2237,7 +2277,135 @@
     }
   }
 
+  // Global helper for opening tag editor from chips or top button
+  let openTagEditor = () => {};
+
   function initTagDirectory() {
+    const tagEditorPanel = document.getElementById('tag-editor-panel');
+    const btnOpenTagEditor = document.getElementById('btn-open-tag-editor');
+    const btnCloseTagEditor = document.getElementById('btn-close-tag-editor');
+    const tagEditorHeading = document.getElementById('tag-editor-heading');
+    const tagEditorName = document.getElementById('tag-editor-name');
+    const tagEditorCategory = document.getElementById('tag-editor-category');
+    const tagEditorReclassify = document.getElementById('tag-editor-reclassify');
+    const btnSaveTagEdit = document.getElementById('btn-save-tag-edit');
+    const btnCancelTagEdit = document.getElementById('btn-cancel-tag-edit');
+    const btnDeleteCustomTag = document.getElementById('btn-delete-custom-tag');
+
+    openTagEditor = (tagName = '', categoryCode = 1, isCustom = false) => {
+      if (!tagEditorPanel) return;
+      tagEditorPanel.classList.remove('hidden');
+      if (tagEditorName) tagEditorName.value = tagName ? tagName.replace(/^#/, '') : '';
+      if (tagEditorCategory) tagEditorCategory.value = String(categoryCode !== undefined && categoryCode !== null ? categoryCode : 1);
+      if (tagEditorReclassify) tagEditorReclassify.checked = true;
+      if (tagEditorHeading) {
+        tagEditorHeading.textContent = tagName ? `Edit Tag: #${tagName}` : 'Add New Custom Tag';
+      }
+      if (btnDeleteCustomTag) {
+        btnDeleteCustomTag.classList.toggle('hidden', !isCustom);
+      }
+      if (tagEditorName) tagEditorName.focus();
+      tagEditorPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    function closeTagEditor() {
+      if (tagEditorPanel) tagEditorPanel.classList.add('hidden');
+    }
+
+    if (btnOpenTagEditor) {
+      btnOpenTagEditor.addEventListener('click', () => {
+        openTagEditor('', 1, false);
+      });
+    }
+
+    if (btnCloseTagEditor) btnCloseTagEditor.addEventListener('click', closeTagEditor);
+    if (btnCancelTagEdit) btnCancelTagEdit.addEventListener('click', closeTagEditor);
+
+    if (btnSaveTagEdit) {
+      btnSaveTagEdit.addEventListener('click', async () => {
+        const rawName = tagEditorName.value.trim().replace(/^#/, '').toLowerCase();
+        if (!rawName) {
+          alert('Please enter a valid tag name');
+          tagEditorName.focus();
+          return;
+        }
+        const catCode = parseInt(tagEditorCategory.value, 10);
+        const reclassify = tagEditorReclassify.checked;
+
+        btnSaveTagEdit.textContent = 'Saving...';
+        btnSaveTagEdit.disabled = true;
+
+        try {
+          const res = await fetch('/api/tags/edit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tag: rawName,
+              category_code: catCode,
+              reclassify_historical: reclassify
+            })
+          });
+
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+
+          showToast(`Tag #${data.tag} assigned to ${data.category_name} (${data.updated_blocks_count} logs updated)`);
+          closeTagEditor();
+
+          // Refresh data views
+          await loadCategories();
+          await loadTagDirectory();
+          await loadQuickTags();
+          await loadBlocksForDate(currentDate);
+          if (activePaneId === 'pane-weekly') {
+            loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+          }
+        } catch (err) {
+          console.error('Failed to save tag edit:', err);
+          showToast('Failed to save tag assignment');
+        } finally {
+          btnSaveTagEdit.textContent = 'Save & Update Logs';
+          btnSaveTagEdit.disabled = false;
+        }
+      });
+    }
+
+    if (btnDeleteCustomTag) {
+      btnDeleteCustomTag.addEventListener('click', async () => {
+        const rawName = tagEditorName.value.trim().replace(/^#/, '').toLowerCase();
+        if (!rawName) return;
+        if (!confirm(`Reset tag #${rawName} back to its default taxonomy?`)) return;
+
+        btnDeleteCustomTag.textContent = 'Resetting...';
+        btnDeleteCustomTag.disabled = true;
+
+        try {
+          const res = await fetch(`/api/tags/custom/${encodeURIComponent(rawName)}?reclassify=true`, {
+            method: 'DELETE'
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+
+          showToast(`Tag #${data.tag} reset to ${data.restored_category_name} (${data.updated_blocks_count} logs updated)`);
+          closeTagEditor();
+
+          await loadCategories();
+          await loadTagDirectory();
+          await loadQuickTags();
+          await loadBlocksForDate(currentDate);
+          if (activePaneId === 'pane-weekly') {
+            loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+          }
+        } catch (err) {
+          console.error('Failed to reset custom tag:', err);
+          showToast('Failed to reset custom tag');
+        } finally {
+          btnDeleteCustomTag.textContent = 'Reset to Default';
+          btnDeleteCustomTag.disabled = false;
+        }
+      });
+    }
+
     function openDirectory() {
       if (tagDirectoryModal) {
         tagDirectoryModal.classList.remove('hidden');
@@ -2291,6 +2459,189 @@
     }
   }
 
+  // ==========================================================================
+  // Interactive Guided Tutorial System
+  // ==========================================================================
+  function initTutorial() {
+    const tutorialModal = document.getElementById('tutorial-modal');
+    const btnStartTutorial = document.getElementById('btn-start-tutorial');
+    const btnCloseTutorial = document.getElementById('btn-close-tutorial');
+    const tutorialStepTitle = document.getElementById('tutorial-step-title');
+    const tutorialStepSubtitle = document.getElementById('tutorial-step-subtitle');
+    const tutorialContent = document.getElementById('tutorial-content');
+    const tutorialIndicators = document.getElementById('tutorial-indicators');
+    const btnTutorialPrev = document.getElementById('btn-tutorial-prev');
+    const btnTutorialNext = document.getElementById('btn-tutorial-next');
+
+    let currentStep = 0;
+    const TUTORIAL_STEPS = [
+      {
+        icon: '⏱️',
+        title: '48-Block Daily Timeline',
+        subtitle: 'The longitudinal foundation of Mnemosyne',
+        body: 'Every day is split into 48 discrete thirty-minute blocks (0000–2330). Click into any row to type what you did, and tag it with hashtags (e.g. "Calculus review #math").',
+        features: [
+          'Live color coding by category: #sleep (Deep Blue), #math (Study Orange), #snu (School Yellow), #coding (Project Purple), #walk (Exercise Green), and more.',
+          'If an entry has untagged text or an unrecognized hashtag, the whole row highlights red to help you maintain clean structured data.',
+          'Quick navigation: press "t" to jump to Today, or "n" to focus the active block right now.'
+        ]
+      },
+      {
+        icon: '💡',
+        title: 'Smart Autocomplete & Time Last Week',
+        subtitle: 'Log habitual routines in milliseconds',
+        body: 'Type "#" into any cell to immediately reveal intelligent tag suggestions, or type plain text to match recurring routines.',
+        features: [
+          'Recommends frequent tags from your last 30 days (so vacation breaks won\'t suggest old classes).',
+          'Suggests "Same time last week" (e.g., your regular Thursday 11:30 AM lecture).',
+          'Press Tab or Enter to accept any completion instantly.'
+        ]
+      },
+      {
+        icon: '⚡',
+        title: 'Multi-Block Drag Selection & Batch Fill',
+        subtitle: 'Log continuous sessions in seconds',
+        body: 'Click and drag the drag-handle (⠿) across multiple blocks or click "Select Mode" on touch devices to highlight consecutive time blocks.',
+        features: [
+          'A floating Batch Action Bar appears at the bottom with the block count and range.',
+          'Type your note once with tags (with tag autocomplete built right in!) and press Enter.',
+          'Every selected block updates simultaneously, saving hundreds of repetitive keystrokes.'
+        ]
+      },
+      {
+        icon: '📅',
+        title: 'Horizon Views & Spreadsheet Matrix',
+        subtitle: 'Multi-day perspective tailored to your rhythm',
+        body: 'The Weekly Spreadsheet pane lets you view and edit blocks across multiple days simultaneously. Click any cell to jump or edit directly.',
+        features: [
+          'Dynamic Today+6 Horizon (e.g. Tue–Mon): 7 continuous forward days starting from your selected date.',
+          'Sun–Sat: Traditional calendar week for retrospective reviews.',
+          '7 Days: Trailing 7 days of historical logged momentum.',
+          '3 Days: Focused triad (Yesterday, Today, Tomorrow) for compact screens.'
+        ]
+      },
+      {
+        icon: '📁',
+        title: 'Tag Directory & Category Shift Manager',
+        subtitle: 'Full taxonomic control over your activities',
+        body: 'Click [📁 Tags] in the header to open the full Tag Directory. All tags are grouped into their 11 functional folders with real-time usage stats.',
+        features: [
+          'Instant live search across all categories and hashtags.',
+          'Click any tag to copy it or insert it directly into your active input.',
+          'Click "+ Add / Edit Tag" or the pencil icon (✏️) on any tag chip to assign new tags or shift existing tags between categories with retroactive historical updates!'
+        ]
+      },
+      {
+        icon: '💾',
+        title: 'Zero-Database CSV & Background Git Sync',
+        subtitle: 'Uncompromising data privacy and longevity',
+        body: 'Mnemosyne has zero opaque database locks. All data lives in a human-readable CSV file (time_logs.csv) with atomic file operations.',
+        features: [
+          'Every edit is debounced and auto-committed to Git and pushed to your remote repository in the background.',
+          'Check the Git Status pill in the header anytime (Git Idle / Git Syncing / Git Synced).',
+          'Full offline support via PWA Service Worker — logs update locally and sync automatically.'
+        ]
+      }
+    ];
+
+    function renderStep(idx) {
+      currentStep = Math.max(0, Math.min(idx, TUTORIAL_STEPS.length - 1));
+      const step = TUTORIAL_STEPS[currentStep];
+
+      if (tutorialStepTitle) tutorialStepTitle.textContent = step.title;
+      if (tutorialStepSubtitle) tutorialStepSubtitle.textContent = step.subtitle;
+
+      if (tutorialContent) {
+        tutorialContent.innerHTML = `
+          <div class="tutorial-slide">
+            <div class="tutorial-slide-header">
+              <span class="tutorial-icon">${step.icon}</span>
+              <div class="tutorial-slide-title">${escapeHtml(step.title)}</div>
+            </div>
+            <div class="tutorial-slide-body">${escapeHtml(step.body)}</div>
+            <ul class="tutorial-feature-list">
+              ${step.features.map(f => `<li>${escapeHtml(f)}</li>`).join('')}
+            </ul>
+          </div>
+        `;
+      }
+
+      if (tutorialIndicators) {
+        tutorialIndicators.innerHTML = '';
+        TUTORIAL_STEPS.forEach((_, sIdx) => {
+          const dot = document.createElement('span');
+          dot.className = `tutorial-dot ${sIdx === currentStep ? 'active' : ''}`;
+          dot.addEventListener('click', () => renderStep(sIdx));
+          tutorialIndicators.appendChild(dot);
+        });
+      }
+
+      if (btnTutorialPrev) {
+        btnTutorialPrev.disabled = (currentStep === 0);
+        btnTutorialPrev.style.opacity = currentStep === 0 ? '0.4' : '1';
+      }
+
+      if (btnTutorialNext) {
+        btnTutorialNext.textContent = (currentStep === TUTORIAL_STEPS.length - 1) ? 'Finish Walkthrough' : 'Next ▶';
+      }
+    }
+
+    function openTutorial() {
+      if (shortcutsModal) shortcutsModal.classList.add('hidden');
+      if (tutorialModal) {
+        tutorialModal.classList.remove('hidden');
+        renderStep(0);
+      }
+    }
+
+    function closeTutorial() {
+      if (tutorialModal) tutorialModal.classList.add('hidden');
+    }
+
+    if (btnStartTutorial) {
+      btnStartTutorial.addEventListener('click', openTutorial);
+    }
+    if (btnCloseTutorial) {
+      btnCloseTutorial.addEventListener('click', closeTutorial);
+    }
+    if (tutorialModal) {
+      tutorialModal.addEventListener('click', (e) => {
+        if (e.target === tutorialModal) closeTutorial();
+      });
+    }
+
+    if (btnTutorialPrev) {
+      btnTutorialPrev.addEventListener('click', () => {
+        if (currentStep > 0) renderStep(currentStep - 1);
+      });
+    }
+
+    if (btnTutorialNext) {
+      btnTutorialNext.addEventListener('click', () => {
+        if (currentStep < TUTORIAL_STEPS.length - 1) {
+          renderStep(currentStep + 1);
+        } else {
+          closeTutorial();
+          showToast('Walkthrough completed! Happy tracking.');
+        }
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (!tutorialModal || tutorialModal.classList.contains('hidden')) return;
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        if (currentStep < TUTORIAL_STEPS.length - 1) renderStep(currentStep + 1);
+        else closeTutorial();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (currentStep > 0) renderStep(currentStep - 1);
+      } else if (e.key === 'Escape') {
+        closeTutorial();
+      }
+    });
+  }
+
   // --- Initializer ---
   async function init() {
     // Immediately apply saved or default theme
@@ -2299,6 +2650,7 @@
     initEvents();
     initWallpaper();
     initTagDirectory();
+    initTutorial();
     initWorkspaceTabs();
     await loadCategories();
     await loadQuickTags();

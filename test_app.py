@@ -143,6 +143,17 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(data["days"][0]["weekday"], "Monday")
         self.assertEqual(len(data["days"][0]["blocks"]), 48)
 
+        # Dynamic Forward 7 Days (Today -> Today+6, e.g. Tue -> Mon)
+        res_tue = client.get("/api/week?date=2026-11-03&view=calendar")
+        self.assertEqual(res_tue.status_code, 200)
+        data_tue = res_tue.json()
+        self.assertEqual(len(data_tue["days"]), 7)
+        self.assertEqual(data_tue["days"][0]["date"], "2026-11-03")
+        self.assertEqual(data_tue["days"][0]["weekday"], "Tuesday")
+        self.assertEqual(data_tue["days"][-1]["date"], "2026-11-09")
+        self.assertEqual(data_tue["days"][-1]["weekday"], "Monday")
+        self.assertIn("Tue–Mon", data_tue["range_label"])
+
         # Sunday start: Sunday -> Saturday
         res_sun = client.get("/api/week?date=2026-11-02&view=sunday")
         self.assertEqual(res_sun.status_code, 200)
@@ -226,7 +237,7 @@ class TestMnemosyne(unittest.TestCase):
         self.assertIn("top_tags", data)
 
     def test_top_tags_endpoint(self):
-        res = client.get("/api/top-tags?limit=8")
+        res = client.get("/api/top-tags?limit=8&days=30&date=2026-11-03")
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertIn("tags", data)
@@ -236,6 +247,31 @@ class TestMnemosyne(unittest.TestCase):
             self.assertIn("tag", first)
             self.assertIn("count", first)
             self.assertIn("color", first)
+
+    def test_tag_edit_and_custom_tags_endpoint(self):
+        # 1. Edit / assign a custom tag
+        payload = {
+            "tag": "neurolab",
+            "category_code": 3,
+            "reclassify_historical": False
+        }
+        res = client.post("/api/tags/edit", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["tag"], "neurolab")
+        self.assertEqual(data["category_code"], 3)
+        self.assertEqual(data["category_name"], "Projects")
+
+        # 2. Check it appears in custom tags
+        res_custom = client.get("/api/tags/custom")
+        self.assertEqual(res_custom.status_code, 200)
+        self.assertIn("neurolab", res_custom.json()["custom_tags"])
+
+        # 3. Clean up custom tag
+        res_del = client.delete("/api/tags/custom/neurolab?reclassify=false")
+        self.assertEqual(res_del.status_code, 200)
+        self.assertTrue(res_del.json()["success"])
 
 if __name__ == "__main__":
     unittest.main()
