@@ -2,14 +2,14 @@
 
 > *“Mnemosyne — The Greek goddess of memory, fitting for a system designed to maintain longitudinal memory of personal behavior over time.”*
 
-**Project Mnemosyne v2** is a unified, high-speed, local personal time-tracking web application designed to sustainably track 100% of daily time. It eliminates the computational latency of cloud spreadsheets through local storage, atomic CSV upserts, an automated background Git synchronization engine, and programmatic Seaborn heatmaps.
+**Project Mnemosyne v2** is a unified, high-speed, local personal time-tracking web application designed to sustainably track 100% of daily time. It eliminates the computational latency of cloud spreadsheets through local storage, atomic CSV upserts, an automated background Git synchronization engine, and programmatic Seaborn heatmaps with customizable palettes.
 
 ---
 
 ## 🏛 Context & Evolution
 
 - **Version 1 (Google Sheets):** Maintained 340+ days of continuous tracking across 16,320 30-minute time blocks. As the formula matrix grew, cloud recalculation times degraded and broke conditional formatting.
-- **Version 2 (Local Engine):** Consolidated into a local web application running on the primary workstation (**HAL**), accessible over LAN and Tailscale on mobile (**Titan**). Replaces tedious cell-by-cell typing with rapid click-and-drag batch logging, instant `onblur` auto-saving, and automated remote Git versioning.
+- **Version 2 (Local Engine):** Consolidated into a local web application running on the primary workstation (**HAL**), accessible over LAN and Tailscale on mobile (**Titan**). Replaces tedious cell-by-cell typing with rapid click-and-drag batch logging, instant `onblur` auto-saving, universal viewport-aware autocomplete, interactive hover inspection, and automated remote Git versioning.
 
 ---
 
@@ -25,16 +25,16 @@ FastAPI Local Backend (HAL :8050)
        │                              ▼ (5s Debounced Thread Worker)
        │                      Subprocess Git Auto-Push (origin/main)
        │
-       ├──► Seaborn Engine ──► 2s Debounced Heatmap PNG (48×N Matrix)
+       ├──► Seaborn Engine ──► 2s Debounced Heatmap PNG (48×N Matrix, 7 Palettes)
        │                              │
        │                              ▼
        └──► Instant UI Reload ◄───────┘
 ```
 
-- **Frontend:** Vanilla ES6+, Semantic HTML5, and CSS3 following a **Tokyo Night Dark** aesthetic (`#1a1b26`) styled with the **JetBrains Mono** font.
+- **Frontend:** Vanilla ES6+, Semantic HTML5, and CSS3 following a **Tokyo Night Dark** aesthetic (`#1a1b26`) styled with the **JetBrains Mono** font and macOS glassmorphism.
 - **Backend:** FastAPI, Uvicorn, and Python standard threading/asyncio.
-- **Storage Layer:** Human-readable flat CSV (`time_logs.csv`), ensuring full Git history auditability without opaque database binaries.
-- **Visualization:** Python Seaborn & Matplotlib generating a continuous longitudinal heatmap (Dates on Y-axis $\times$ 48 blocks on X-axis).
+- **Storage Layer:** Human-readable flat CSV (`time_logs.csv`), ensuring full Git history auditability without opaque database binaries, paired with `tags_custom.json` for custom tag taxonomies.
+- **Visualization:** Python Seaborn & Matplotlib generating a continuous longitudinal heatmap (Dates on Y-axis $\times$ 48 blocks on X-axis) with 7 distinct theme palettes.
 - **Auto-Sync Worker:** 5-second debounced thread worker executing `git add`, `git commit`, and `git push` after typing idle time.
 
 ---
@@ -44,10 +44,10 @@ FastAPI Local Backend (HAL :8050)
 A day is partitioned into exactly **48 blocks** of 30 minutes, spanning `0000 - 0030` (index `0`) to `2330 - 0000` (index `47`).
 
 ### Natural Language & Metadata Extraction
-Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunch with family #lunch #social`). 
+Entries are written naturally (e.g. `Working on compiler #csd1001 #projects` or `Lunch with family #lunch #social`). 
 - **Regex Tag Parser:** Uses `r'#([a-zA-Z0-9_&]+)'` (case-insensitive, requiring `#` to avoid false positives).
 - **Primary Category:** The *first* extracted tag dictates the `primary_category_code` used for heatmap rendering.
-- **Tag Preservation:** All tags are extracted and stored in `all_tags_array` (semicolon-delimited, e.g. `cs;projects`) for future queries.
+- **Tag Preservation:** All tags are extracted and stored in `all_tags_array` (semicolon-delimited, e.g. `csd1001;projects`) for queries and analytics.
 - **Default / Unmatched:** Missing or unknown tags default to code `-1` (*Unmatched*).
 
 ### Canonical Category Palette
@@ -57,8 +57,8 @@ Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunc
 | `-2` | **Unfilled** | `Canvas Bg` | ⬜ Transparent | Blank / unlogged blocks (no red clutter) |
 | `-1` | **Unmatched** | `#565f89` | 🪨 Neutral Slate | Untagged text or unrecognized hashtags |
 | `0` | **Sleep** | `#1a237e` | 🟦 Deep Blue | `#sleep`, `#asleep`, `#nap` |
-| `1` | **Study** | `#e65100` | 🟧 Dark Orange | `#math`, `#phy`, `#cs`, `#study`, `#chem`, `#eng`, `#notes` |
-| `2` | **School** | `#fbc02d` | 🟨 Yellow | `#college`, `#exams`, `#snu`, `#uni`, `#practicals`, `#pace` |
+| `1` | **Study** | `#e65100` | 🟧 Dark Orange | `#math`, `#phy`, `#cs`, `#study`, `#chem`, `#eng`, `#notes`, academic courses |
+| `2` | **School** | `#fbc02d` | 🟨 Yellow | `#college`, `#exams`, `#snu`, `#uni`, `#practicals`, `#pace`, university courses |
 | `3` | **Projects** | `#4a148c` | 🟪 Deep Purple | `#coding`, `#mnemosyne`, `#write`, `#ai`, `#portfolio` |
 | `4` | **Exercise** | `#1b5e20` | 🟩 Dark Green | `#gym`, `#run`, `#cardio`, `#walk`, `#swim`, `#cycle` |
 | `5` | **Social** | `#e91e63` | 🟪 Pink | `#friends`, `#family`, `#party`, `#social`, `#call`, `#club` |
@@ -67,17 +67,10 @@ Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunc
 | `8` | **Travel** | `#009688` | 🟩 Teal | `#metro`, `#train`, `#flight`, `#travel`, `#auto`, `#audi`, `#uber` |
 | `9` | **Miscellaneous** | `#9e9e9e` | ⬜ Grey | `#meal`, `#lunch`, `#dinner`, `#brekkie`, `#waiting`, `#misc` |
 
----
-
-## ✨ Features
-
-- **Desktop Drag-to-Select:** Click and drag vertically across multiple blocks to select consecutive hours. A floating action bar lets you enter the activity once and apply it to the entire span with `Enter`.
-- **Mobile "Select Mode" (Titan):** Dedicated header toggle allowing mobile touch selection of blocks without conflicting with native browser scrolling.
-- **Instant `onblur` Auto-Save:** No manual save button. Editing any block saves to disk immediately upon clicking away.
-- **Live Git Auto-Push Pill:** Shows real-time sync state (`Git Pending (5s)` $\to$ `Git Syncing...` $\to$ `Git Synced`). Click the pill at any time to inspect status or retry a push.
-- **Live Heatmap Viewer:** Auto-refreshes 2 seconds after edits. Includes a legend and jump-to-latest control.
-- **Longitudinal Query Engine (`/analytics/search`):** Search by `#tag`, category, date range, or text keyword. Calculates total hours logged, matching block count, and lists matching dates.
-- **Configurable Ports & Conflict Detection:** Defaults to port `8050`, customizable via CLI (`run.py 8080`) or environment variable (`$env:PORT`), with auto-detection of occupied ports.
+### Custom Tags & University Course Taxonomies
+- **Custom Tag Persistence:** Custom user tags are persisted in [`tags_custom.json`](file:///C:/MyData/MyFiles/Programming/Projects/Mnemosyne/tags_custom.json) and dynamically loaded alongside built-in categories.
+- **Batch Tag Registration:** Register multiple semester courses (e.g., `#csd1001, #sns1001, #ece1001, #phy1011, #soe4801, #mat1003`) into target categories simultaneously via the Tag Directory modal or `POST /api/tags/batch`.
+- **Visual Markers:** Custom tags are marked with a distinct badge in the Tag Directory and participate in universal autocomplete suggestions.
 
 ---
 
@@ -85,51 +78,79 @@ Entries are written naturally (e.g. `Working on compiler #cs #projects` or `Lunc
 
 ### 1. 📊 The 4-Pane Workspace
 - **Pane 1: Weekly Spreadsheet Matrix:** Spreadsheet grid with 4 flexible horizon views:
+  - **Dynamic Rolling Week (`Today - Today+6`):** Forward-looking 7-day rolling window starting from the current day of the week (e.g. `Wed–Tue`, `Tue–Mon`) providing an actionable outlook.
   - **Mon–Sun:** Standard academic/calendar week (Monday → Sunday).
-  - **Sun–Sat:** Traditional week starting on Sunday.
-  - **7 Days:** Rolling 7 continuous days from selected date or today.
+  - **Sun–Sat:** Traditional calendar week starting on Sunday.
   - **3 Days:** Focused triad (Yesterday, Today, Tomorrow) for rapid short-term logging.
-  Includes in-cell editing with instant auto-save and zero red clutter for unfilled blocks.
-- **Pane 2: Scoped Longitudinal Heatmap:** Timeframe scopes (`7d`, `14d`, `30d`, `90d`, `All Time`) and Category Isolation focus mode (click any category in legend to dim non-selected blocks). Unfilled blocks render completely blank on the theme's canvas.
+  Includes in-cell editing with instant focus autocomplete, category color indicators, and zero red clutter for unfilled blocks.
+- **Pane 2: Scoped Longitudinal Heatmap:** Timeframe scopes (`7d`, `14d`, `30d`, `90d`, `All Time`) and Category Isolation focus mode (click any category in the legend to dim non-selected blocks). Unfilled blocks render completely blank on the theme's canvas.
 - **Pane 3: Last Week Inspector:** Side-by-side comparison between today and 7 days ago, with single-block duplicate button and full-day auto-fill.
-- **Pane 4: Time Breakdown & Stats:** Category allocation progress bars, coverage percentage, and top activity tags.
+- **Pane 4: Time Breakdown & Stats:** Category allocation progress bars, daily/weekly coverage percentage, and top activity tags.
 
-### 2. ⚡ Speed & Flow Tools
-- **⏱️ Live "Now" Indicator:** Glowing border and "NOW" badge on today's active 30-minute block, with a `[⏱️ Now]` jump button that smoothly centers your timeline.
-- **⚡ Quick-Tap Tags Bar:** One-tap pill strip right above the timeline showing your top frequent tags for rapid logging without typing.
-- **✨ Smart Autocomplete & Hashtag Detection:** 
-  - Typing `#` explicitly activates tag suggestions with letter-by-letter prefix matching (e.g. `#w` suggests `#walk`, `#writing`, etc.).
-  - Contextual "Same time last week" suggestions are displayed only when relevant; if you type text that doesn't match last week, suggestions stop automatically.
-  - Pressing `Enter` commits your typed entry directly without accidental suggestion overwriting (use arrow keys or `Tab` to deliberately pick a suggestion).
-- **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (20–95%) with authentic macOS glassmorphism across all tiles and headers.
-- **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
+---
 
-### 3. 🎨 6 VS Code Color Themes + Wallpaper Glass
-Switch dynamically from the header dropdown; preference is persisted in browser storage and coordinates Seaborn heatmap re-rendering:
+### 2. 🎨 Themes & Heatmap Palette Engine
+
+#### Global UI Themes (6 VS Code Themes + Wallpaper Glass)
+Switch dynamically from the header dropdown; preference is persisted in browser storage:
 1. **Tokyo Night Dark** (Default)
 2. **Ayu Dark (Lighter)**
 3. **Abyss**
 4. **Black Ocean (OLED Pitch Black)**
 5. **GitHub Dark Default**
 6. **Catppuccin Mocha**
-*(Or pair with your own custom wallpaper for macOS frosted glass).*
 
-### 4. ⌨️ Keyboard Shortcuts
-Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet:
+#### Dedicated Heatmap Theme Engine (7 Curated Palettes)
+When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears in the subbar:
+1. **Tokyo Night:** Classic balanced contrast tuned to the default app theme.
+2. **Monochromatic Emerald:** GitHub contribution graph aesthetic using shades of emerald and forest green.
+3. **Cyberpunk Neon:** High-saturation, high-energy neon spectrum (cyan, magenta, electric yellow).
+4. **Sunset Horizon:** Warm twilight gradient spanning deep violet, magenta, and amber.
+5. **High Contrast Colorblind-Safe:** Accessible, distinct multi-hue palette designed for maximum visual clarity.
+6. **Deep Ocean Blues:** Cool marine spectrum transition from pale aqua to abyssal blue.
+7. **Autumn Twilight:** Earthy organic tones of ochre, russet, and moss green.
+
+---
+
+### 3. ⚡ Speed & Flow Tools
+
+- **✨ Universal Viewport-Aware Autocomplete:**
+  - **Fixed Viewport Positioning:** Uses `position: fixed` with dynamic bounding-rect collision detection, preventing suggestions from being clipped by scrollable containers or modals.
+  - **Automatic Upward Flip:** Flips upwards automatically when an input is close to the bottom viewport edge.
+  - **Click-to-Suggest:** Focusing or clicking on any block input immediately brings up contextual suggestions without requiring you to type first.
+  - **Recent 30-Day Tag Prioritization (`Today - 30d`):** Recommends tags used within the last 30 days so seasonal tags (e.g. past semester courses or holiday tags) do not clutter active workflows.
+  - **Omnipresent Coverage:** Active across cell inputs, floating batch selection bar, search filters, and Find & Replace fields.
+- **🖱️ Desktop Drag-to-Select & Floating Batch Bar:** Click and drag vertically across multiple blocks to select consecutive hours. A floating action bar lets you enter the activity once with full autocomplete and apply it with `Enter`.
+- **📱 Mobile "Select Mode" (Titan):** Dedicated header toggle allowing touch selection of blocks without conflicting with native browser scrolling.
+- **⏱️ Live "Now" Indicator:** Glowing border and "NOW" badge on today's active 30-minute block, with a `[⏱️ Now]` jump button that smoothly centers your timeline.
+- **⚡ Quick-Tap Tags Bar:** One-tap pill strip right above the timeline showing your top frequent tags for rapid logging without typing.
+- **🔍 Longitudinal Query Engine & Find & Replace:**
+  - Press `/` to open the search modal.
+  - **Query & Analytics Tab:** Search by tag, category, keyword, or date range. Computes total hours, matching block counts, and chronological date occurrences.
+  - **Find & Replace Tab:** Batch find and replace text across your historical logs with safe preview counts and impact analysis before atomic committing.
+- **🏷️ Interactive Glassmorphism Tooltips:** Custom frosted-glass `#app-tooltip` displays category names, color swatches, and extracted tags when hovering over timeline blocks or heatmap cells without intrusive native browser tooltips.
+- **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (20–95%) with authentic macOS glassmorphism across all tiles and headers.
+- **🧭 Guided Tutorial:** On-demand interactive onboarding tour launched directly from the Keyboard Shortcuts modal (`?`).
+- **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
+- **🔄 Live Git Auto-Push Pill:** Shows real-time sync state (`Git Pending (5s)` $\to$ `Git Syncing...` $\to$ `Git Synced`). Compact layout preserves visibility at 100% desktop display scaling.
+
+---
+
+## ⌨️ Keyboard Shortcuts
+
+Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet and tutorial:
+
 | Key | Action |
 |:---:|:---|
 | <kbd>t</kbd> | Jump to Today |
 | <kbd>n</kbd> | Jump to Current 30-min block (Now) |
 | <kbd>1</kbd> – <kbd>4</kbd> | Switch Workspace Panes (Weekly, Heatmap, Last Week, Stats) |
-| <kbd>j</kbd> / <kbd>k</kbd> | Move down/up time blocks |
+| <kbd>j</kbd> / <kbd>k</kbd> | Move down / up time blocks |
 | <kbd>h</kbd> / <kbd>l</kbd> | Move previous / next day |
 | <kbd>Enter</kbd> | Edit focused block |
-| <kbd>/</kbd> | Open Search & Query Engine |
-| <kbd>?</kbd> | Toggle Keyboard Shortcuts Guide |
-| <kbd>Esc</kbd> | Dismiss modals, autocomplete, or clear selection |
-
-### 5. 📱 Titan Mobile PWA (Add to Home Screen)
-Includes `manifest.json`, vector icons, and an offline service worker. When opened on mobile (Titan via LAN or Tailscale), tap **Add to Home Screen** in Chrome/Safari to launch as a full-screen, native-feeling app without browser toolbars.
+| <kbd>/</kbd> | Open Search & Find & Replace Drawer |
+| <kbd>?</kbd> | Toggle Keyboard Shortcuts & Guided Tutorial |
+| <kbd>Esc</kbd> | Dismiss modals, autocomplete dropdowns, or clear multi-cell selection |
 
 ---
 
@@ -137,17 +158,18 @@ Includes `manifest.json`, vector icons, and an offline service worker. When open
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, atomic upsert engine, Git worker & heatmap task
+├── app.py                      # FastAPI core, atomic upsert engine, Git worker & heatmap engine
 ├── migrate.py                  # One-off migration script from legacy wide Sheets CSV
 ├── run.py                      # Production server launcher with CLI port & host bindings
 ├── run.bat                     # Windows Explorer one-click launcher
 ├── requirements.txt            # Python dependencies (FastAPI, Seaborn, Pandas, etc.)
-├── test_app.py                 # Automated unit tests for API and data models
+├── test_app.py                 # Automated unit test suite (22 tests covering API & models)
 ├── time_logs.csv               # Seeded & live database (flat 6-column schema)
+├── tags_custom.json            # Dynamic user-defined tags and category mappings
 ├── static/
-│   ├── index.html              # Tokyo Night Dark responsive interface
-│   ├── style.css               # Styling, color tokens, and layout definitions
-│   ├── script.js               # Frontend controller, drag selection & debounce timers
+│   ├── index.html              # Tokyo Night Dark responsive interface & modals
+│   ├── style.css               # Styling, glassmorphic tokens, and responsive breakpoints
+│   ├── script.js               # Frontend controller, drag selection, autocomplete & tooltips
 │   └── heatmap.png             # Generated Seaborn longitudinal heatmap
 └── .venv/                      # Isolated virtual environment
 ```
@@ -187,25 +209,27 @@ Double-click `run.bat` in Windows Explorer.
 ### 3. Accessing the Web App
 
 - **Workstation (HAL):** [http://localhost:8050](http://localhost:8050)
-- **Mobile (Titan via LAN / Tailscale):** `http://<HAL-IP>:8050`
+- **Mobile (Titan via LAN / Tailscale):** `http://<HAL-IP>:8050` (Add to Home Screen for standalone PWA experience)
 
 ---
 
-## 🧪 Testing
+## 🧪 Testing & Verification
 
-Run the automated test suite covering tag parsing, category mapping, atomic upserts, heatmap rendering, and search:
+Run the comprehensive unit test suite:
 
 ```powershell
-.\.venv\Scripts\python.exe test_app.py
+.\.venv\Scripts\python.exe -u -m unittest -v test_app.py
 ```
 
-```text
-......
-----------------------------------------------------------------------
-Ran 6 tests in 0.253s
-
-OK
-```
+The automated test suite verifies:
+- Regular expression hashtag parsing and semicolon array normalization
+- Canonical and custom tag category classification
+- Atomic single-block and multi-block upserts in `time_logs.csv`
+- Dynamic rolling horizon calculations (`Today - Today+6`)
+- Viewport-aware suggestion retrieval and 30-day recency filtering
+- Custom tag additions and batch registration endpoints (`/api/tags/batch`)
+- Find & Replace query preview and atomic bulk application
+- Scoped Seaborn heatmap rendering with custom palette configurations
 
 ---
 
@@ -218,6 +242,6 @@ OK
 | `date` | `string` | ISO 8601 date (`YYYY-MM-DD`) | `2026-01-25` |
 | `block_index` | `int` | Integer index between `0` and `47` | `26` |
 | `time_label` | `string` | Time interval label | `1300 - 1330` |
-| `entry` | `string` | Raw natural language description with hashtags | `Making this spreadsheet #mnemosyne #projects` |
-| `primary_category_code` | `int` | First resolved category code (`-1` to `9`) | `3` |
-| `all_tags_array` | `string` | Semicolon-delimited list of all extracted tags | `mnemosyne;projects` |
+| `entry` | `string` | Raw natural language description with hashtags | `Making compiler notes #csd1001 #study` |
+| `primary_category_code` | `int` | First resolved category code (`-1` to `9`) | `1` |
+| `all_tags_array` | `string` | Semicolon-delimited list of all extracted tags | `csd1001;study` |
