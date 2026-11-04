@@ -132,6 +132,12 @@ When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears 
 - **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (20–95%) with authentic macOS glassmorphism across all tiles and headers.
 - **🧭 Guided Tutorial:** On-demand interactive onboarding tour launched directly from the Keyboard Shortcuts modal (`?`).
 - **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
+- **🔮 University Timetable Ghost Overlay:** Weekly recurring class schedule (`timetable_template.json`) shows faint ghost infill on unfilled blocks with a `👻 GHOST` tag. Commit with one click or <kbd>Enter</kbd>. Custom modal editor lets you modify weekly university timetable slots.
+- **🎯 Coursework Pacing & Target Allocator:** Real-time weekly progress tracker for academic courses (`#csd1001`, `#mat1003`, etc.) showing progress bars and status indicators (`Lagging`, `On Track`, `Target Met`) against targets in `course_targets.json`.
+- **🌙 Chronobiology & Circadian Rhythm Analytics:** 30-day circadian analysis calculating average sleep duration, weekday vs. weekend sleep midpoint using circular statistics, Social Jetlag (in minutes), chronotype classification (Lark to Night Owl), and a 48-block diurnal focus distribution graph.
+- **📝 Daily Headline / Micro-Log:** High-level narrative banner per day in the timeline header and weekly matrix column headers (`headlines.json`).
+- **💎 Obsidian Vault Direct Sync:** One-click / automated export directly into your Obsidian daily journal (`07_Journals/YYYY.MM.DD, Ddd, Mmmmm D[st|nd|rd|th].md`). Appends/updates the `### ⏳ Mnemosyne Log` callout and checks off `- [x] [[Project Mnemosyne|Mnemosyne]]` under `### 📅 Dailies`.
+- **⌨️ Vim Modal Navigation (`Alt+V`):** Power-user modal keyboard flow with `NORMAL`, `INSERT`, and `VISUAL` modes, supporting `j`/`k`, `h`/`l`, `V`, `yy` (yank), `p` (paste), `x`/`dd` (delete), and `:w` (git sync).
 - **🔄 Live Git Auto-Push Pill:** Shows real-time sync state (`Git Pending (5s)` $\to$ `Git Syncing...` $\to$ `Git Synced`). Compact layout preserves visibility at 100% desktop display scaling.
 
 ---
@@ -147,10 +153,16 @@ Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet and 
 | <kbd>1</kbd> – <kbd>4</kbd> | Switch Workspace Panes (Weekly, Heatmap, Last Week, Stats) |
 | <kbd>j</kbd> / <kbd>k</kbd> | Move down / up time blocks |
 | <kbd>h</kbd> / <kbd>l</kbd> | Move previous / next day |
-| <kbd>Enter</kbd> | Edit focused block |
+| <kbd>Alt</kbd> + <kbd>v</kbd> | Toggle Vim Modal Navigation (`NORMAL` / `INSERT` / `VISUAL`) |
+| <kbd>i</kbd> / <kbd>Enter</kbd> | Edit focused block |
+| <kbd>V</kbd> | Visual block range selection (in Vim mode) |
+| <kbd>y</kbd><kbd>y</kbd> | Yank (copy) focused / selected block text |
+| <kbd>p</kbd> | Paste yanked text into focused block |
+| <kbd>x</kbd> / <kbd>d</kbd><kbd>d</kbd> | Delete / clear focused block |
+| <kbd>:</kbd><kbd>w</kbd> | Write / trigger immediate Git push |
 | <kbd>/</kbd> | Open Search & Find & Replace Drawer |
 | <kbd>?</kbd> | Toggle Keyboard Shortcuts & Guided Tutorial |
-| <kbd>Esc</kbd> | Dismiss modals, autocomplete dropdowns, or clear multi-cell selection |
+| <kbd>Esc</kbd> | Dismiss modals, autocomplete dropdowns, or exit to NORMAL mode |
 
 ---
 
@@ -158,18 +170,21 @@ Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet and 
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, atomic upsert engine, Git worker & heatmap engine
+├── app.py                      # FastAPI core, atomic upsert engine, Git worker, chronobiology & Obsidian sync
 ├── migrate.py                  # One-off migration script from legacy wide Sheets CSV
 ├── run.py                      # Production server launcher with CLI port & host bindings
 ├── run.bat                     # Windows Explorer one-click launcher
 ├── requirements.txt            # Python dependencies (FastAPI, Seaborn, Pandas, etc.)
-├── test_app.py                 # Automated unit test suite (22 tests covering API & models)
+├── test_app.py                 # Automated unit test suite (27 tests covering API & models)
 ├── time_logs.csv               # Seeded & live database (flat 6-column schema)
 ├── tags_custom.json            # Dynamic user-defined tags and category mappings
+├── headlines.json              # Daily headlines / micro-logs
+├── timetable_template.json     # Recurring weekly university timetable slots
+├── course_targets.json         # Weekly coursework pacing targets
 ├── static/
 │   ├── index.html              # Tokyo Night Dark responsive interface & modals
 │   ├── style.css               # Styling, glassmorphic tokens, and responsive breakpoints
-│   ├── script.js               # Frontend controller, drag selection, autocomplete & tooltips
+│   ├── script.js               # Frontend controller, drag selection, autocomplete, Vim & tooltips
 │   └── heatmap.png             # Generated Seaborn longitudinal heatmap
 └── .venv/                      # Isolated virtual environment
 ```
@@ -230,6 +245,11 @@ The automated test suite verifies:
 - Custom tag additions and batch registration endpoints (`/api/tags/batch`)
 - Find & Replace query preview and atomic bulk application
 - Scoped Seaborn heatmap rendering with custom palette configurations
+- Daily headline CRUD endpoints (`/api/headline`)
+- University timetable template and ghost infill generation (`/api/timetable/*`)
+- Coursework pacing calculations and targets management (`/api/course-pacing`, `/api/course-targets`)
+- Chronobiology and circadian metrics calculation (`/api/chronobiology`)
+- Obsidian daily journal direct synchronization (`/api/export/obsidian`)
 
 ---
 
