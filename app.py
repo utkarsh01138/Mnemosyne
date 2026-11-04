@@ -4,6 +4,7 @@ import csv
 import datetime
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -30,6 +31,10 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 CSV_PATH = os.path.join(BASE_DIR, "time_logs.csv")
 HEATMAP_PATH = os.path.join(STATIC_DIR, "heatmap.png")
 TAGS_CUSTOM_FILE = os.path.join(BASE_DIR, "tags_custom.json")
+HEADLINES_FILE = os.path.join(BASE_DIR, "headlines.json")
+TIMETABLE_FILE = os.path.join(BASE_DIR, "timetable_template.json")
+COURSE_TARGETS_FILE = os.path.join(BASE_DIR, "course_targets.json")
+OBSIDIAN_VAULT_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "Obsidian Stuff", "Notes"))
 
 # --- Constants & Taxonomy ---
 TAG_REGEX = re.compile(r'#([a-zA-Z0-9_&]+)')
@@ -397,6 +402,122 @@ def save_custom_tags(custom_tags: Dict[str, int]):
 # Apply custom tag additions and overrides
 TAG_TO_CATEGORY.update(load_custom_tags())
 
+def load_headlines() -> Dict[str, str]:
+    """Load daily narrative headlines from headlines.json."""
+    if os.path.exists(HEADLINES_FILE):
+        try:
+            with open(HEADLINES_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return {str(k): str(v) for k, v in data.items()}
+        except Exception as e:
+            print(f"Warning: could not read {HEADLINES_FILE}: {e}")
+    return {}
+
+def save_headlines(headlines: Dict[str, str]):
+    """Save daily narrative headlines to headlines.json."""
+    try:
+        temp_file = HEADLINES_FILE + ".tmp"
+        with open(temp_file, "w", encoding="utf-8") as f:
+            json.dump(headlines, f, indent=2, ensure_ascii=False)
+        os.replace(temp_file, HEADLINES_FILE)
+    except Exception as e:
+        print(f"Error saving headlines: {e}")
+
+def load_timetable_template() -> Dict[str, list]:
+    """Load weekly recurring timetable templates."""
+    if os.path.exists(TIMETABLE_FILE):
+        try:
+            with open(TIMETABLE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception as e:
+            print(f"Warning: could not read {TIMETABLE_FILE}: {e}")
+    return {
+        "Monday": [], "Tuesday": [], "Wednesday": [], "Thursday": [],
+        "Friday": [], "Saturday": [], "Sunday": []
+    }
+
+def save_timetable_template(template: Dict[str, list]):
+    """Save weekly recurring timetable templates."""
+    try:
+        temp_file = TIMETABLE_FILE + ".tmp"
+        with open(temp_file, "w", encoding="utf-8") as f:
+            json.dump(template, f, indent=2, ensure_ascii=False)
+        os.replace(temp_file, TIMETABLE_FILE)
+    except Exception as e:
+        print(f"Error saving timetable template: {e}")
+
+def get_ghost_entries_for_date(date_str: str) -> Dict[int, dict]:
+    """Returns ghost template entries mapped by block_index for a specific date."""
+    try:
+        dt = datetime.date.fromisoformat(date_str)
+        day_name = dt.strftime("%A")
+    except Exception:
+        return {}
+
+    template = load_timetable_template()
+    day_entries = template.get(day_name, [])
+    ghost_map = {}
+    for item in day_entries:
+        start_b = int(item.get("start_block", 0))
+        end_b = int(item.get("end_block", start_b))
+        entry_text = str(item.get("entry", "")).strip()
+        if not entry_text:
+            continue
+        cat_code, _ = parse_entry(entry_text)
+        cat_info = CATEGORY_INFO.get(cat_code, CATEGORY_INFO[-1])
+        for b in range(max(0, start_b), min(48, end_b + 1)):
+            ghost_map[b] = {
+                "block_index": b,
+                "entry": entry_text,
+                "category_code": cat_code,
+                "category_name": cat_info["name"],
+                "category_color": cat_info["color"],
+                "is_ghost": True
+            }
+    return ghost_map
+
+def load_course_targets() -> Dict[str, float]:
+    """Load weekly target hours per course/tag from course_targets.json."""
+    if os.path.exists(COURSE_TARGETS_FILE):
+        try:
+            with open(COURSE_TARGETS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return {str(k): float(v) for k, v in data.items()}
+        except Exception as e:
+            print(f"Warning: could not read {COURSE_TARGETS_FILE}: {e}")
+    return {
+        "#csd1001": 8.0,
+        "#mat1003": 6.0,
+        "#ece1001": 5.0,
+        "#phy1011": 5.0,
+        "#soe4801": 3.0,
+        "#sns1001": 3.0,
+        "#projects": 10.0
+    }
+
+def save_course_targets(targets: Dict[str, float]):
+    """Save weekly target hours per course/tag to course_targets.json."""
+    try:
+        temp_file = COURSE_TARGETS_FILE + ".tmp"
+        with open(temp_file, "w", encoding="utf-8") as f:
+            json.dump(targets, f, indent=2, ensure_ascii=False)
+        os.replace(temp_file, COURSE_TARGETS_FILE)
+    except Exception as e:
+        print(f"Error saving course targets: {e}")
+
+def get_obsidian_journal_filename(dt: datetime.date) -> str:
+    """Format filename matching user's Obsidian 07_Journals pattern: YYYY.MM.DD, Ddd, Mmmmm D[st|nd|rd|th].md."""
+    day = dt.day
+    if 11 <= (day % 100) <= 13:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"{dt.strftime('%Y.%m.%d')}, {dt.strftime('%a')}, {dt.strftime('%B')} {day}{suffix}.md"
+
 def get_standard_time_label(block_index: int) -> str:
     """Generate time label like '0000 - 0030' for block index 0..47."""
     start_minutes = block_index * 30
@@ -451,29 +572,55 @@ class DataEngine:
     def get_blocks_for_date(self, date_str: str) -> List[dict]:
         day_df = self.df[self.df["date"] == date_str]
         existing_blocks = {row["block_index"]: row for _, row in day_df.iterrows()}
+        ghost_map = get_ghost_entries_for_date(date_str)
         
         result = []
         for i in range(48):
             if i in existing_blocks:
                 row = existing_blocks[i]
+                entry_str = str(row["entry"]) if pd.notna(row["entry"]) else ""
                 tags_str = str(row["all_tags_array"]) if pd.notna(row["all_tags_array"]) else ""
                 tags_list = [t for t in tags_str.split(";") if t]
-                result.append({
-                    "date": date_str,
-                    "block_index": i,
-                    "time_label": str(row["time_label"]),
-                    "entry": str(row["entry"]),
-                    "primary_category_code": int(row["primary_category_code"]),
-                    "all_tags": tags_list
-                })
+                primary_code = int(row["primary_category_code"])
+                
+                if not entry_str.strip() and i in ghost_map:
+                    ghost = ghost_map[i]
+                    result.append({
+                        "date": date_str,
+                        "block_index": i,
+                        "time_label": str(row["time_label"]),
+                        "entry": "",
+                        "primary_category_code": -2,
+                        "all_tags": [],
+                        "is_ghost": True,
+                        "ghost_entry": ghost["entry"],
+                        "ghost_category_code": ghost["category_code"],
+                        "ghost_category_color": ghost["category_color"]
+                    })
+                else:
+                    result.append({
+                        "date": date_str,
+                        "block_index": i,
+                        "time_label": str(row["time_label"]),
+                        "entry": entry_str,
+                        "primary_category_code": primary_code,
+                        "all_tags": tags_list,
+                        "is_ghost": False,
+                        "ghost_entry": None
+                    })
             else:
+                ghost = ghost_map.get(i)
                 result.append({
                     "date": date_str,
                     "block_index": i,
                     "time_label": STANDARD_TIME_LABELS[i],
                     "entry": "",
                     "primary_category_code": -2,
-                    "all_tags": []
+                    "all_tags": [],
+                    "is_ghost": bool(ghost),
+                    "ghost_entry": ghost["entry"] if ghost else None,
+                    "ghost_category_code": ghost["category_code"] if ghost else -2,
+                    "ghost_category_color": ghost["category_color"] if ghost else None
                 })
         return result
 
@@ -583,6 +730,7 @@ class DataEngine:
             end_w = date_list[-1].strftime("%a")
             view_title = f"{start_w}–{end_w}"
 
+        headlines_map = load_headlines()
         days_data = []
         for d_dt in date_list:
             d_str = d_dt.isoformat()
@@ -592,6 +740,7 @@ class DataEngine:
                 "date": d_str,
                 "weekday": d_dt.strftime("%A"),
                 "weekday_short": d_dt.strftime("%a"),
+                "headline": headlines_map.get(d_str, ""),
                 "is_target": (d_str == date_str),
                 "is_today": (d_str == datetime.date.today().isoformat()),
                 "total_hours": filled_count * 0.5,
@@ -1087,6 +1236,253 @@ class DataEngine:
             "top_tags": top_tags
         }
 
+    def get_course_pacing(self, date_str: str) -> dict:
+        try:
+            dt = datetime.date.fromisoformat(date_str)
+        except Exception:
+            dt = datetime.date.today()
+        
+        # Determine current week bounds: Monday to Sunday
+        monday = dt - datetime.timedelta(days=dt.weekday())
+        sunday = monday + datetime.timedelta(days=6)
+        m_str = monday.isoformat()
+        s_str = sunday.isoformat()
+
+        # Day progress through the week (Monday=1/7, Sunday=7/7)
+        day_progress = (dt.weekday() + 1) / 7.0
+        
+        week_df = self.df[(self.df["date"] >= m_str) & (self.df["date"] <= s_str)]
+        targets = load_course_targets()
+
+        results = []
+        total_target_hours = 0.0
+        total_actual_hours = 0.0
+
+        for tag_raw, target_val in targets.items():
+            clean_tag = tag_raw.lstrip("#").lower()
+            target_h = float(target_val)
+            total_target_hours += target_h
+
+            if not week_df.empty:
+                pattern = r'(?i)(?:^|;|\s|#)' + re.escape(clean_tag) + r'(?:$|;|\s)'
+                mask = (
+                    week_df["all_tags_array"].fillna("").str.contains(pattern, regex=True) |
+                    week_df["entry"].fillna("").str.contains(r'(?i)#' + re.escape(clean_tag) + r'\b', regex=True)
+                )
+                actual_blocks = len(week_df[mask])
+            else:
+                actual_blocks = 0
+
+            actual_h = actual_blocks * 0.5
+            total_actual_hours += actual_h
+            pct = round((actual_h / target_h) * 100, 1) if target_h > 0 else 0.0
+
+            expected_h = round(target_h * day_progress, 1)
+            if actual_h >= target_h:
+                status = "Target Met"
+                status_badge = "success"
+            elif actual_h >= expected_h:
+                status = "On Track"
+                status_badge = "info"
+            else:
+                status = "Lagging"
+                status_badge = "warning"
+
+            results.append({
+                "tag": f"#{clean_tag}",
+                "clean_tag": clean_tag,
+                "target_hours": target_h,
+                "actual_hours": actual_h,
+                "percentage": pct,
+                "expected_hours": expected_h,
+                "status": status,
+                "status_badge": status_badge
+            })
+
+        overall_pct = round((total_actual_hours / total_target_hours) * 100, 1) if total_target_hours > 0 else 0.0
+        return {
+            "reference_date": date_str,
+            "week_start": m_str,
+            "week_end": s_str,
+            "week_label": f"{monday.strftime('%b %d')} - {sunday.strftime('%b %d, %Y')}",
+            "day_of_week": dt.strftime("%A"),
+            "day_progress_pct": round(day_progress * 100, 1),
+            "courses": results,
+            "total_target_hours": total_target_hours,
+            "total_actual_hours": total_actual_hours,
+            "overall_percentage": overall_pct
+        }
+
+    def get_chronobiology(self, days: int = 30, reference_date: Optional[str] = None) -> dict:
+        try:
+            if reference_date:
+                ref_dt = datetime.date.fromisoformat(reference_date)
+            else:
+                ref_dt = datetime.date.today()
+        except Exception:
+            ref_dt = datetime.date.today()
+
+        if days > 0:
+            start_dt = ref_dt - datetime.timedelta(days=days - 1)
+            start_str = start_dt.isoformat()
+            end_str = ref_dt.isoformat()
+            scoped_df = self.df[(self.df["date"] >= start_str) & (self.df["date"] <= end_str)]
+        else:
+            scoped_df = self.df
+            if not scoped_df.empty:
+                start_str = scoped_df["date"].min()
+                end_str = scoped_df["date"].max()
+            else:
+                start_str = ref_dt.isoformat()
+                end_str = ref_dt.isoformat()
+
+        if scoped_df.empty:
+            return {
+                "days_analyzed": 0,
+                "start_date": start_str,
+                "end_date": end_str,
+                "avg_sleep_hours": 0.0,
+                "last_7_days_avg_sleep": 0.0,
+                "sleep_debt_hours": 0.0,
+                "weekday_sleep_midpoint": "--:--",
+                "weekend_sleep_midpoint": "--:--",
+                "social_jetlag_minutes": 0,
+                "social_jetlag_hours": 0.0,
+                "chronotype": "Insufficient Data",
+                "peak_focus_window": "N/A",
+                "diurnal_profile": []
+            }
+
+        daily_sleep = []
+        weekday_midpoints_rad = []
+        weekend_midpoints_rad = []
+
+        grouped = scoped_df.groupby("date")
+        total_days_evaluated = len(grouped)
+
+        for d_str, day_group in grouped:
+            try:
+                cur_dt = datetime.date.fromisoformat(d_str)
+                is_weekend = (cur_dt.weekday() >= 5)
+            except Exception:
+                is_weekend = False
+
+            sleep_rows = day_group[day_group["primary_category_code"] == 0]
+            sleep_blocks = len(sleep_rows)
+            sleep_hours = sleep_blocks * 0.5
+
+            if sleep_blocks > 0:
+                angles = [2.0 * math.pi * (row["block_index"] + 0.5) / 48.0 for _, row in sleep_rows.iterrows()]
+                mean_cos = sum(math.cos(a) for a in angles) / len(angles)
+                mean_sin = sum(math.sin(a) for a in angles) / len(angles)
+                theta_mean = math.atan2(mean_sin, mean_cos) % (2.0 * math.pi)
+                midpoint_h = (theta_mean / (2.0 * math.pi)) * 24.0
+
+                h_int = int(midpoint_h)
+                m_int = int((midpoint_h - h_int) * 60)
+                midpoint_str = f"{h_int:02d}:{m_int:02d}"
+
+                if is_weekend:
+                    weekend_midpoints_rad.append(theta_mean)
+                else:
+                    weekday_midpoints_rad.append(theta_mean)
+
+                daily_sleep.append({
+                    "date": d_str,
+                    "sleep_hours": sleep_hours,
+                    "midpoint_hours": round(midpoint_h, 2),
+                    "midpoint_str": midpoint_str,
+                    "is_weekend": is_weekend
+                })
+
+        all_sleep_h = [d["sleep_hours"] for d in daily_sleep]
+        avg_sleep_hours = round(sum(all_sleep_h) / len(all_sleep_h), 2) if all_sleep_h else 0.0
+
+        def circular_mean_hours(rad_list: List[float]) -> Tuple[float, str]:
+            if not rad_list:
+                return 0.0, "--:--"
+            m_cos = sum(math.cos(r) for r in rad_list) / len(rad_list)
+            m_sin = sum(math.sin(r) for r in rad_list) / len(rad_list)
+            theta = math.atan2(m_sin, m_cos) % (2.0 * math.pi)
+            hours = (theta / (2.0 * math.pi)) * 24.0
+            h = int(hours)
+            m = int((hours - h) * 60)
+            return round(hours, 2), f"{h:02d}:{m:02d}"
+
+        weekday_mp_h, weekday_mp_str = circular_mean_hours(weekday_midpoints_rad)
+        weekend_mp_h, weekend_mp_str = circular_mean_hours(weekend_midpoints_rad)
+
+        if weekday_midpoints_rad and weekend_midpoints_rad:
+            diff_h = abs(weekend_mp_h - weekday_mp_h)
+            if diff_h > 12.0:
+                diff_h = 24.0 - diff_h
+            social_jetlag_minutes = int(round(diff_h * 60))
+        else:
+            social_jetlag_minutes = 0
+
+        diurnal_profile = []
+        morning_focus_count = 0
+        evening_focus_count = 0
+
+        for b_idx in range(48):
+            b_df = scoped_df[scoped_df["block_index"] == b_idx]
+            n_samples = max(1, total_days_evaluated)
+            study_cnt = len(b_df[b_df["primary_category_code"] == 1])
+            proj_cnt = len(b_df[b_df["primary_category_code"] == 3])
+            sleep_cnt = len(b_df[b_df["primary_category_code"] == 0])
+            deep_work_cnt = study_cnt + proj_cnt
+
+            if 12 <= b_idx <= 27:
+                morning_focus_count += deep_work_cnt
+            elif b_idx >= 36 or b_idx <= 3:
+                evening_focus_count += deep_work_cnt
+
+            diurnal_profile.append({
+                "block_index": b_idx,
+                "time_label": STANDARD_TIME_LABELS[b_idx],
+                "deep_work_probability": round(deep_work_cnt / n_samples, 3),
+                "sleep_probability": round(sleep_cnt / n_samples, 3),
+                "deep_work_count": deep_work_cnt,
+                "sleep_count": sleep_cnt
+            })
+
+        best_window_score = -1
+        best_window_start = 0
+        for i in range(46):
+            w_score = sum(diurnal_profile[i + k]["deep_work_count"] for k in range(3))
+            if w_score > best_window_score:
+                best_window_score = w_score
+                best_window_start = i
+
+        peak_window_label = f"{STANDARD_TIME_LABELS[best_window_start].split(' - ')[0]} - {STANDARD_TIME_LABELS[best_window_start + 2].split(' - ')[1]}"
+
+        if evening_focus_count > morning_focus_count * 1.3:
+            chronotype = "Night Owl (Vesperal: Strong evening focus)"
+        elif morning_focus_count > evening_focus_count * 1.3:
+            chronotype = "Early Bird (Matutinal: Morning focus peak)"
+        else:
+            chronotype = "Bimodal / Balanced Focus"
+
+        last7_sleep = [d["sleep_hours"] for d in daily_sleep[-7:]] if daily_sleep else []
+        last7_avg = round(sum(last7_sleep) / len(last7_sleep), 2) if last7_sleep else avg_sleep_hours
+        sleep_debt_h = round((8.0 - last7_avg) * len(last7_sleep), 1)
+
+        return {
+            "days_analyzed": total_days_evaluated,
+            "start_date": start_str,
+            "end_date": end_str,
+            "avg_sleep_hours": avg_sleep_hours,
+            "last_7_days_avg_sleep": last7_avg,
+            "sleep_debt_hours": sleep_debt_h,
+            "weekday_sleep_midpoint": weekday_mp_str,
+            "weekend_sleep_midpoint": weekend_mp_str,
+            "social_jetlag_minutes": social_jetlag_minutes,
+            "social_jetlag_hours": round(social_jetlag_minutes / 60.0, 2),
+            "chronotype": chronotype,
+            "peak_focus_window": peak_window_label,
+            "diurnal_profile": diurnal_profile
+        }
+
 
 # --- Debounced Background Git Auto-Save Worker ---
 class GitAutoSaver:
@@ -1580,6 +1976,196 @@ class TagEditRequest(BaseModel):
     category_code: int = Field(..., ge=-1, le=9)
     reclassify_historical: bool = True
 
+class HeadlineRequest(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    headline: str
+
+class TimetableTemplateRequest(BaseModel):
+    template: Dict[str, List[dict]]
+
+class CourseTargetsRequest(BaseModel):
+    targets: Dict[str, float]
+
+class ObsidianSyncRequest(BaseModel):
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+def sync_to_obsidian(date_str: str, engine: DataEngine) -> dict:
+    try:
+        dt = datetime.date.fromisoformat(date_str)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid date format, expected YYYY-MM-DD")
+
+    journals_dir = os.path.join(OBSIDIAN_VAULT_DIR, "07_Journals")
+    if not os.path.exists(journals_dir):
+        os.makedirs(journals_dir, exist_ok=True)
+
+    filename = get_obsidian_journal_filename(dt)
+    target_path = os.path.join(journals_dir, filename)
+
+    blocks = engine.get_blocks_for_date(date_str)
+    filled_blocks = [b for b in blocks if b["entry"] and b["entry"].strip()]
+    total_hours = len(filled_blocks) * 0.5
+    coverage_pct = round((total_hours / 24.0) * 100, 1)
+
+    cat_counts = collections.defaultdict(int)
+    for b in filled_blocks:
+        cat_counts[b["primary_category_code"]] += 1
+    
+    sleep_h = cat_counts.get(0, 0) * 0.5
+    study_h = (cat_counts.get(1, 0) + cat_counts.get(2, 0)) * 0.5
+    proj_h = cat_counts.get(3, 0) * 0.5
+    exercise_h = cat_counts.get(4, 0) * 0.5
+
+    tag_counts = collections.defaultdict(int)
+    for b in filled_blocks:
+        for t in b.get("all_tags", []):
+            tag_counts[t] += 1
+    
+    coursework_bullets = []
+    course_tags = ["csd1001", "mat1003", "ece1001", "phy1011", "soe4801", "sns1001", "projects", "coding"]
+    for ct in course_tags:
+        if ct in tag_counts:
+            coursework_bullets.append(f"- **#{ct}**: {tag_counts[ct] * 0.5:.1f}h")
+    
+    for t, cnt in sorted(tag_counts.items(), key=lambda x: -x[1]):
+        if t not in course_tags and cnt * 0.5 >= 1.0:
+            coursework_bullets.append(f"- **#{t}**: {cnt * 0.5:.1f}h")
+
+    headlines = load_headlines()
+    headline = headlines.get(date_str, "").strip()
+
+    table_lines = ["| Time | Activity | Category |", "| :--- | :--- | :--- |"]
+    for b in blocks:
+        entry_txt = b["entry"].strip()
+        if entry_txt:
+            cat_name = CATEGORY_INFO.get(b["primary_category_code"], {}).get("name", "Other")
+            table_lines.append(f"| {b['time_label']} | {entry_txt} | {cat_name} |")
+        else:
+            table_lines.append(f"| {b['time_label']} | *Unfilled* | — |")
+    table_str = "\n".join(table_lines)
+
+    course_str = "\n".join(coursework_bullets) if coursework_bullets else "- *No specific academic course tags logged today*"
+
+    log_section = f"""### ⏳ Mnemosyne Log
+
+> [!info] **Daily Overview — {date_str}**
+> **Headline:** {headline if headline else "*No headline recorded*"}
+> **Logged Time:** {total_hours:.1f}h / 24.0h ({coverage_pct}%) · **Sleep:** {sleep_h:.1f}h · **Study & Academics:** {study_h:.1f}h · **Projects:** {proj_h:.1f}h · **Exercise:** {exercise_h:.1f}h
+
+#### 📚 Coursework & Focus Log
+{course_str}
+
+<details>
+<summary><b>⏱️ View 48-Block Timeline Matrix ({total_hours:.1f}h logged)</b></summary>
+
+{table_str}
+
+</details>
+"""
+
+    created_new = False
+    checked_habit = False
+
+    if os.path.exists(target_path):
+        with open(target_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        if "- [ ] [[Project Mnemosyne|Mnemosyne]]" in content:
+            content = content.replace("- [ ] [[Project Mnemosyne|Mnemosyne]]", "- [x] [[Project Mnemosyne|Mnemosyne]]")
+            checked_habit = True
+        elif "- [x] [[Project Mnemosyne|Mnemosyne]]" in content:
+            checked_habit = True
+
+        if "### ⏳ Mnemosyne Log" in content:
+            content = re.sub(
+                r'### ⏳ Mnemosyne Log.*?(?=\n### |\Z)',
+                log_section.strip() + "\n\n",
+                content,
+                flags=re.DOTALL
+            )
+        else:
+            insert_anchor = "### 🔗 Tags & Related Topics"
+            if insert_anchor in content:
+                content = content.replace(insert_anchor, log_section.strip() + "\n\n---\n\n" + insert_anchor)
+            elif "### ✅ Vault Tasks" in content:
+                content = content.replace("### ✅ Vault Tasks", log_section.strip() + "\n\n---\n\n### ✅ Vault Tasks")
+            else:
+                content = content.rstrip() + "\n\n---\n\n" + log_section.strip() + "\n"
+
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(content)
+    else:
+        created_new = True
+        checked_habit = True
+        now_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        day = dt.day
+        if 11 <= (day % 100) <= 13:
+            sfx = "th"
+        else:
+            sfx = {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+        title_str = f"{dt.strftime('%Y.%m.%d')}, {dt.strftime('%a')}, {dt.strftime('%B')} {day}{sfx}"
+        full_content = f"""---
+created: {now_ts}
+modified: {now_ts}
+---
+
+# {title_str}
+
+> [!quote] ## 📝 Journal
+> 
+
+---
+
+### ⚡ To-do
+
+- [ ] 
+
+---
+
+### 📅 Dailies
+
+- [ ] Duolingo
+- [x] [[Project Mnemosyne|Mnemosyne]]
+- [ ] Obi Journal
+- [ ] Exercise
+- [ ] Touch Grass
+- [ ] NYT Wordle
+- [ ] NYT Mini
+
+---
+
+{log_section.strip()}
+
+---
+
+### 🔗 Tags & Related Topics
+
+- [[Journal Template]]
+
+---
+
+### ✅ Vault Tasks
+
+```tasks
+not done
+due on or before {date_str}
+```
+"""
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(full_content)
+
+    return {
+        "success": True,
+        "created_new": created_new,
+        "file_path": target_path,
+        "file_name": filename,
+        "checked_habit": checked_habit,
+        "date": date_str,
+        "total_hours": total_hours,
+        "coverage_pct": coverage_pct
+    }
+
 
 # --- API Routes ---
 @app.get("/")
@@ -1864,3 +2450,57 @@ def analytics_search(
         end_date=end_date,
         query=q
     )
+
+@app.get("/api/headline")
+def get_headline(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    headlines = load_headlines()
+    return {"date": date, "headline": headlines.get(date, "")}
+
+@app.post("/api/headline")
+async def save_headline_endpoint(payload: HeadlineRequest):
+    headlines = load_headlines()
+    clean_headline = payload.headline.strip()
+    if clean_headline:
+        headlines[payload.date] = clean_headline
+    else:
+        headlines.pop(payload.date, None)
+    save_headlines(headlines)
+    git_saver.schedule_sync()
+    return {"success": True, "date": payload.date, "headline": clean_headline}
+
+@app.get("/api/timetable/template")
+def get_timetable_template():
+    return {"template": load_timetable_template()}
+
+@app.post("/api/timetable/template")
+async def save_timetable_template_endpoint(payload: TimetableTemplateRequest):
+    save_timetable_template(payload.template)
+    git_saver.schedule_sync()
+    return {"success": True, "template": payload.template}
+
+@app.get("/api/timetable/ghost")
+def get_timetable_ghost(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    return {"date": date, "ghost_entries": get_ghost_entries_for_date(date)}
+
+@app.get("/api/course-pacing")
+def get_course_pacing_endpoint(date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    ref_date = date or datetime.date.today().isoformat()
+    return data_engine.get_course_pacing(ref_date)
+
+@app.post("/api/course-targets")
+async def save_course_targets_endpoint(payload: CourseTargetsRequest):
+    save_course_targets(payload.targets)
+    git_saver.schedule_sync()
+    return {"success": True, "targets": payload.targets}
+
+@app.get("/api/chronobiology")
+def get_chronobiology_endpoint(
+    days: int = Query(30, ge=0, le=365),
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+):
+    return data_engine.get_chronobiology(days=days, reference_date=date)
+
+@app.post("/api/export/obsidian")
+async def export_obsidian_endpoint(payload: ObsidianSyncRequest):
+    result = sync_to_obsidian(payload.date, data_engine)
+    return result

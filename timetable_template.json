@@ -1,0 +1,28 @@
+{
+  "Monday": [
+    { "start_block": 18, "end_block": 19, "entry": "CSD1001 Lecture #csd1001 #study" },
+    { "start_block": 21, "end_block": 23, "entry": "MAT1003 Calculus #mat1003 #study" },
+    { "start_block": 28, "end_block": 31, "entry": "PHY1011 Physics Lab #phy1011 #study" }
+  ],
+  "Tuesday": [
+    { "start_block": 18, "end_block": 20, "entry": "ECE1001 Circuits #ece1001 #study" },
+    { "start_block": 22, "end_block": 24, "entry": "CSD1001 Programming #csd1001 #study" },
+    { "start_block": 28, "end_block": 30, "entry": "SNS1001 Environmental Science #sns1001 #study" }
+  ],
+  "Wednesday": [
+    { "start_block": 18, "end_block": 20, "entry": "MAT1003 Calculus #mat1003 #study" },
+    { "start_block": 22, "end_block": 24, "entry": "SOE4801 Engineering Ethics #soe4801 #study" },
+    { "start_block": 28, "end_block": 32, "entry": "CSD1001 Lab Practical #csd1001 #study" }
+  ],
+  "Thursday": [
+    { "start_block": 19, "end_block": 21, "entry": "PHY1011 Physics Lecture #phy1011 #study" },
+    { "start_block": 23, "end_block": 25, "entry": "ECE1001 Circuits #ece1001 #study" }
+  ],
+  "Friday": [
+    { "start_block": 20, "end_block": 22, "entry": "CSD1001 Problem Solving #csd1001 #study" },
+    { "start_block": 24, "end_block": 26, "entry": "MAT1003 Tutorial #mat1003 #study" },
+    { "start_block": 30, "end_block": 33, "entry": "ECE1001 Hardware Lab #ece1001 #study" }
+  ],
+  "Saturday": [],
+  "Sunday": []
+}

@@ -298,6 +298,52 @@
   const tagDirectorySummary = document.getElementById('tag-directory-summary');
   let tagDirectoryData = null;
 
+  // Daily Headline Elements
+  const dailyHeadlineInput = document.getElementById('daily-headline-input');
+  const headlineSaveIndicator = document.getElementById('headline-save-indicator');
+
+  // Timetable & Ghost Elements
+  const btnOpenTimetable = document.getElementById('btn-open-timetable');
+  const timetableModal = document.getElementById('timetable-modal');
+  const btnCloseTimetable = document.getElementById('btn-close-timetable');
+  const btnCancelTimetable = document.getElementById('btn-cancel-timetable');
+  const btnSaveTimetable = document.getElementById('btn-save-timetable');
+  const btnAddTimetableSlot = document.getElementById('btn-add-timetable-slot');
+  const ttActiveDayHeading = document.getElementById('tt-active-day-heading');
+  const timetableSlotsList = document.getElementById('timetable-slots-list');
+  let currentTimetableTemplate = {};
+  let activeTimetableDay = 'Monday';
+
+  // Course Targets & Pacing Elements
+  const coursePacingList = document.getElementById('course-pacing-list');
+  const btnEditCourseTargets = document.getElementById('btn-edit-course-targets');
+  const courseTargetsModal = document.getElementById('course-targets-modal');
+  const btnCloseCourseTargets = document.getElementById('btn-close-course-targets');
+  const btnCancelCourseTargets = document.getElementById('btn-cancel-course-targets');
+  const btnSaveCourseTargets = document.getElementById('btn-save-course-targets');
+  const courseTargetsForm = document.getElementById('course-targets-form');
+
+  // Chronobiology & Circadian Elements
+  const chronotypeBadge = document.getElementById('chronotype-badge');
+  const chronoSleepAvg = document.getElementById('chrono-sleep-avg');
+  const chronoMidpointWeekday = document.getElementById('chrono-midpoint-weekday');
+  const chronoSocialJetlag = document.getElementById('chrono-social-jetlag');
+  const chronoPeakWindow = document.getElementById('chrono-peak-window');
+  const diurnalBarContainer = document.getElementById('diurnal-bar-container');
+
+  // Obsidian Sync Elements
+  const btnSyncObsidian = document.getElementById('btn-sync-obsidian');
+  const btnSyncObsidianPane = document.getElementById('btn-sync-obsidian-pane');
+  const obsidianSyncMsg = document.getElementById('obsidian-sync-msg');
+
+  // Vim Navigation Elements & State
+  const vimStatusPill = document.getElementById('vim-status-pill');
+  const vimStatusText = document.getElementById('vim-status-text');
+  let vimModeEnabled = localStorage.getItem('mnemosyne_vim') !== 'false';
+  let vimMode = 'NORMAL';
+  let vimYankBuffer = '';
+  let vimVisualStartIndex = null;
+
   // --- Helper Date & UI Utilities ---
   function getLocalDateString(d = new Date()) {
     const year = d.getFullYear();
@@ -582,6 +628,7 @@
       dayBlocks = data.blocks || [];
       renderDailyTimeline();
       loadQuickTags();
+      loadHeadlineForDate(dateStr);
 
       // Refresh whichever pane is currently visible
       refreshActivePane();
@@ -660,6 +707,23 @@
       inputWrap.appendChild(input);
       inputWrap.appendChild(tagsWrap);
 
+      // Ghost template infill on unfilled blocks
+      if (block.is_ghost && !isFilled && block.ghost_entry) {
+        row.classList.add('is-ghost');
+        input.placeholder = `✨ ${block.ghost_entry} (Template — Enter to accept)`;
+        const ghostBtn = document.createElement('button');
+        ghostBtn.type = 'button';
+        ghostBtn.className = 'ghost-accept-btn';
+        ghostBtn.textContent = '✔ Accept';
+        ghostBtn.title = `Accept template entry: ${block.ghost_entry}`;
+        ghostBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          input.value = block.ghost_entry;
+          handleBlockBlur(idx, block.ghost_entry);
+        });
+        inputWrap.appendChild(ghostBtn);
+      }
+
       // Tooltip on time badge and category indicator
       const attachBlockTooltip = (targetEl) => {
         targetEl.addEventListener('mouseenter', (e) => {
@@ -701,12 +765,14 @@
 
       // Listeners for Input Navigation & Auto-save
       input.addEventListener('focus', () => {
+        setVimMode('INSERT');
         if (!isSelectModeActive && selectedIndices.size <= 1) {
           clearSelection();
         }
       });
 
       input.addEventListener('blur', () => {
+        setVimMode('NORMAL');
         // Delay blur slightly so autocomplete clicks register
         setTimeout(() => {
           handleBlockBlur(idx, input.value);
@@ -716,6 +782,10 @@
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
+          if (!input.value.trim() && block.is_ghost && block.ghost_entry) {
+            input.value = block.ghost_entry;
+            handleBlockBlur(idx, block.ghost_entry);
+          }
           input.blur();
           const nextInput = document.getElementById(`block-input-${idx + 1}`);
           if (nextInput) nextInput.focus();
@@ -1415,10 +1485,14 @@
       th.className = 'weekly-day-header';
       if (day.is_target) th.classList.add('target-day');
 
+      const headlineBadge = day.headline
+        ? `<div class="week-col-headline" title="${escapeHtml(day.headline)}">📰 ${escapeHtml(day.headline)}</div>`
+        : '';
       th.innerHTML = `
         <span class="day-header-title">${day.weekday_short}</span>
         <span class="day-header-date">${day.date.slice(5)}</span>
         <span class="day-header-hours">${day.total_hours.toFixed(1)}h</span>
+        ${headlineBadge}
       `;
       th.title = `Click to switch Daily Timeline to ${day.date}`;
       th.addEventListener('click', () => {
@@ -1483,6 +1557,17 @@
         input.className = 'weekly-input';
         input.value = block.entry || '';
         input.placeholder = '—';
+
+        if (!isFilled && block.is_ghost && block.ghost_entry) {
+          cell.classList.add('is-ghost');
+          input.placeholder = `✨ ${block.ghost_entry}`;
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !input.value.trim()) {
+              input.value = block.ghost_entry;
+              handleWeeklyCellBlur(day.date, blockIdx, block.ghost_entry);
+            }
+          });
+        }
 
         // Bind autocomplete to weekly cell inputs as well!
         bindAutocompleteToInput(input, blockIdx, day.date);
@@ -1950,6 +2035,8 @@
     } catch (err) {
       console.error('Failed to load stats breakdown:', err);
     }
+    loadCoursePacing(dateStr);
+    loadChronobiology(dateStr);
   }
 
   function renderStatsBreakdown(data) {
@@ -3378,6 +3465,576 @@
     });
   }
 
+  // ==========================================================================
+  // Feature 1: Daily Headline Controller
+  // ==========================================================================
+  async function loadHeadlineForDate(dateStr) {
+    if (!dailyHeadlineInput) return;
+    try {
+      const res = await fetch(`/api/headline?date=${encodeURIComponent(dateStr)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      dailyHeadlineInput.value = data.headline || '';
+    } catch (e) {
+      console.warn('Failed to load headline:', e);
+    }
+  }
+
+  async function saveDailyHeadline() {
+    if (!dailyHeadlineInput) return;
+    const headline = dailyHeadlineInput.value.trim();
+    try {
+      const res = await fetch('/api/headline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: currentDate, headline })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (headlineSaveIndicator) {
+        headlineSaveIndicator.classList.remove('hidden');
+        setTimeout(() => headlineSaveIndicator.classList.add('hidden'), 1800);
+      }
+      if (activePaneId === 'pane-weekly') {
+        loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+      }
+    } catch (e) {
+      console.error('Failed to save headline:', e);
+    }
+  }
+
+  function initDailyHeadline() {
+    if (!dailyHeadlineInput) return;
+    dailyHeadlineInput.addEventListener('blur', saveDailyHeadline);
+    dailyHeadlineInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        dailyHeadlineInput.blur();
+      }
+    });
+  }
+
+  // ==========================================================================
+  // Feature 2: University Timetable Templates Controller
+  // ==========================================================================
+  async function loadTimetableTemplates() {
+    try {
+      const res = await fetch('/api/timetable/template');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      currentTimetableTemplate = data.template || {};
+      renderTimetableSlotsForDay(activeTimetableDay);
+    } catch (e) {
+      console.error('Failed to load timetable templates:', e);
+    }
+  }
+
+  function renderTimetableSlotsForDay(dayName) {
+    activeTimetableDay = dayName;
+    if (ttActiveDayHeading) {
+      ttActiveDayHeading.textContent = `${dayName} Scheduled Classes`;
+    }
+    document.querySelectorAll('.tt-day-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.day === dayName);
+    });
+
+    if (!timetableSlotsList) return;
+    timetableSlotsList.innerHTML = '';
+    const slots = currentTimetableTemplate[dayName] || [];
+
+    if (slots.length === 0) {
+      timetableSlotsList.innerHTML = '<div style="color: var(--text-muted); font-size: 11px; padding: 12px; font-style: italic;">No classes scheduled for this day. Click "+ Add Class Slot" to add one.</div>';
+      return;
+    }
+
+    slots.forEach((slot, idx) => {
+      const row = document.createElement('div');
+      row.className = 'tt-slot-item';
+
+      const startSelect = document.createElement('select');
+      startSelect.className = 'tt-slot-select';
+      for (let i = 0; i < 48; i++) {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = STANDARD_TIME_LABELS[i].split(' - ')[0];
+        if (i === slot.start_block) opt.selected = true;
+        startSelect.appendChild(opt);
+      }
+      startSelect.addEventListener('change', () => {
+        slot.start_block = parseInt(startSelect.value, 10);
+        if (slot.end_block < slot.start_block) slot.end_block = slot.start_block;
+        renderTimetableSlotsForDay(dayName);
+      });
+
+      const endSelect = document.createElement('select');
+      endSelect.className = 'tt-slot-select';
+      for (let i = 0; i < 48; i++) {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = STANDARD_TIME_LABELS[i].split(' - ')[1];
+        if (i === slot.end_block) opt.selected = true;
+        endSelect.appendChild(opt);
+      }
+      endSelect.addEventListener('change', () => {
+        slot.end_block = parseInt(endSelect.value, 10);
+        if (slot.end_block < slot.start_block) slot.start_block = slot.end_block;
+      });
+
+      const entryInput = document.createElement('input');
+      entryInput.type = 'text';
+      entryInput.className = 'tt-slot-entry';
+      entryInput.value = slot.entry || '';
+      entryInput.placeholder = 'e.g. CSD1001 Programming #csd1001 #study';
+      entryInput.addEventListener('input', () => {
+        slot.entry = entryInput.value;
+      });
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'tt-slot-delete';
+      deleteBtn.innerHTML = '🗑️';
+      deleteBtn.title = 'Remove this class slot';
+      deleteBtn.addEventListener('click', () => {
+        currentTimetableTemplate[dayName].splice(idx, 1);
+        renderTimetableSlotsForDay(dayName);
+      });
+
+      row.appendChild(startSelect);
+      const toSpan = document.createElement('span');
+      toSpan.textContent = '→';
+      toSpan.style.color = 'var(--text-muted)';
+      toSpan.style.fontSize = '11px';
+      row.appendChild(toSpan);
+      row.appendChild(endSelect);
+      row.appendChild(entryInput);
+      row.appendChild(deleteBtn);
+
+      timetableSlotsList.appendChild(row);
+    });
+  }
+
+  function initTimetableTemplates() {
+    if (btnOpenTimetable) {
+      btnOpenTimetable.addEventListener('click', () => {
+        if (timetableModal) timetableModal.classList.remove('hidden');
+        loadTimetableTemplates();
+      });
+    }
+
+    if (btnCloseTimetable) {
+      btnCloseTimetable.addEventListener('click', () => {
+        if (timetableModal) timetableModal.classList.add('hidden');
+      });
+    }
+
+    if (btnCancelTimetable) {
+      btnCancelTimetable.addEventListener('click', () => {
+        if (timetableModal) timetableModal.classList.add('hidden');
+      });
+    }
+
+    document.querySelectorAll('.tt-day-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        renderTimetableSlotsForDay(btn.dataset.day);
+      });
+    });
+
+    if (btnAddTimetableSlot) {
+      btnAddTimetableSlot.addEventListener('click', () => {
+        if (!currentTimetableTemplate[activeTimetableDay]) {
+          currentTimetableTemplate[activeTimetableDay] = [];
+        }
+        currentTimetableTemplate[activeTimetableDay].push({
+          start_block: 18,
+          end_block: 20,
+          entry: 'CSD1001 Class #csd1001 #study'
+        });
+        renderTimetableSlotsForDay(activeTimetableDay);
+      });
+    }
+
+    if (btnSaveTimetable) {
+      btnSaveTimetable.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/timetable/template', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ template: currentTimetableTemplate })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          showToast('✔ University Timetable Template saved!');
+          if (timetableModal) timetableModal.classList.add('hidden');
+          await loadBlocksForDate(currentDate);
+        } catch (e) {
+          console.error('Failed to save timetable template:', e);
+          showToast('Failed to save timetable template');
+        }
+      });
+    }
+  }
+
+  // ==========================================================================
+  // Feature 3: Course Targets & Pacing Allocator
+  // ==========================================================================
+  let currentCourseTargets = {};
+
+  async function loadCoursePacing(dateStr) {
+    if (!coursePacingList) return;
+    try {
+      const res = await fetch(`/api/course-pacing?date=${encodeURIComponent(dateStr)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderCoursePacing(data);
+    } catch (e) {
+      console.warn('Failed to load course pacing:', e);
+    }
+  }
+
+  function renderCoursePacing(data) {
+    if (!coursePacingList) return;
+    coursePacingList.innerHTML = '';
+    const courses = data.courses || [];
+    currentCourseTargets = {};
+    courses.forEach(c => {
+      currentCourseTargets[c.tag] = c.target_hours;
+    });
+
+    if (courses.length === 0) {
+      coursePacingList.innerHTML = '<div style="color: var(--text-muted); font-size: 11px;">No target courses configured. Click "Set Targets" to add course targets.</div>';
+      return;
+    }
+
+    courses.forEach(c => {
+      const item = document.createElement('div');
+      item.className = 'pacing-item';
+
+      const pct = Math.min(100, Math.round(c.percentage));
+      let fillCol = 'var(--accent-blue)';
+      if (c.status_badge === 'success') fillCol = 'var(--accent-green)';
+      else if (c.status_badge === 'warning') fillCol = 'var(--accent-yellow)';
+
+      item.innerHTML = `
+        <div class="pacing-header">
+          <div style="display: flex; align-items: center;">
+            <span class="pacing-tag">${escapeHtml(c.tag)}</span>
+            <span class="pacing-badge status-${c.status_badge}">${c.status}</span>
+          </div>
+          <span class="pacing-meta"><strong>${c.actual_hours.toFixed(1)}h</strong> / ${c.target_hours.toFixed(1)}h (${c.percentage.toFixed(0)}%)</span>
+        </div>
+        <div class="pacing-bar-track">
+          <div class="pacing-bar-fill" style="width: ${pct}%; background-color: ${fillCol};"></div>
+        </div>
+      `;
+      coursePacingList.appendChild(item);
+    });
+  }
+
+  function initCourseTargetsAndPacing() {
+    if (btnEditCourseTargets) {
+      btnEditCourseTargets.addEventListener('click', () => {
+        if (!courseTargetsForm) return;
+        courseTargetsForm.innerHTML = '';
+        Object.keys(currentCourseTargets).forEach(tag => {
+          const row = document.createElement('div');
+          row.className = 'target-row';
+          row.innerHTML = `
+            <span class="target-tag-label">${escapeHtml(tag)}</span>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <input type="number" step="0.5" min="0" max="60" class="target-hours-input" data-tag="${escapeHtml(tag)}" value="${currentCourseTargets[tag]}" />
+              <span style="font-size: 11px; color: var(--text-muted);">hrs/wk</span>
+            </div>
+          `;
+          courseTargetsForm.appendChild(row);
+        });
+        if (courseTargetsModal) courseTargetsModal.classList.remove('hidden');
+      });
+    }
+
+    if (btnCloseCourseTargets) {
+      btnCloseCourseTargets.addEventListener('click', () => {
+        if (courseTargetsModal) courseTargetsModal.classList.add('hidden');
+      });
+    }
+
+    if (btnCancelCourseTargets) {
+      btnCancelCourseTargets.addEventListener('click', () => {
+        if (courseTargetsModal) courseTargetsModal.classList.add('hidden');
+      });
+    }
+
+    if (btnSaveCourseTargets) {
+      btnSaveCourseTargets.addEventListener('click', async () => {
+        const inputs = document.querySelectorAll('.target-hours-input');
+        const updatedTargets = {};
+        inputs.forEach(inp => {
+          updatedTargets[inp.dataset.tag] = parseFloat(inp.value) || 0;
+        });
+
+        try {
+          const res = await fetch('/api/course-targets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ targets: updatedTargets })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          showToast('✔ Course targets updated!');
+          if (courseTargetsModal) courseTargetsModal.classList.add('hidden');
+          loadCoursePacing(currentDate);
+        } catch (e) {
+          console.error('Failed to update course targets:', e);
+          showToast('Failed to update course targets');
+        }
+      });
+    }
+  }
+
+  // ==========================================================================
+  // Feature 4: Chronobiology & Circadian Dashboard
+  // ==========================================================================
+  async function loadChronobiology(dateStr) {
+    if (!chronoSleepAvg) return;
+    try {
+      const res = await fetch(`/api/chronobiology?days=30&date=${encodeURIComponent(dateStr)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderChronobiology(data);
+    } catch (e) {
+      console.warn('Failed to load chronobiology metrics:', e);
+    }
+  }
+
+  function renderChronobiology(data) {
+    if (chronoSleepAvg) chronoSleepAvg.textContent = `${data.avg_sleep_hours.toFixed(1)}h`;
+    if (chronoMidpointWeekday) chronoMidpointWeekday.textContent = data.weekday_sleep_midpoint || '--:--';
+    if (chronoSocialJetlag) {
+      const jMin = data.social_jetlag_minutes || 0;
+      chronoSocialJetlag.textContent = jMin > 0 ? `±${jMin}m` : '0m';
+      chronoSocialJetlag.style.color = jMin > 60 ? 'var(--accent-yellow)' : 'var(--text-primary)';
+    }
+    if (chronoPeakWindow) chronoPeakWindow.textContent = data.peak_focus_window || 'N/A';
+    if (chronotypeBadge) chronotypeBadge.textContent = data.chronotype || 'Intermediate Focus';
+
+    if (!diurnalBarContainer) return;
+    diurnalBarContainer.innerHTML = '';
+    const profile = data.diurnal_profile || [];
+    const maxDeepCount = Math.max(1, ...profile.map(p => p.deep_work_count));
+
+    profile.forEach((p) => {
+      const col = document.createElement('div');
+      col.className = 'diurnal-col';
+
+      const heightPct = Math.round((p.deep_work_count / maxDeepCount) * 100);
+      const isSleepHour = p.sleep_probability > 0.45;
+
+      const bar = document.createElement('div');
+      bar.className = 'diurnal-bar';
+      bar.style.height = `${Math.max(4, heightPct)}%`;
+      bar.style.backgroundColor = isSleepHour ? 'var(--accent-purple)' : 'var(--accent-orange)';
+
+      col.appendChild(bar);
+
+      col.addEventListener('mouseenter', (e) => {
+        const html = `
+          <div class="tooltip-meta-row">
+            <span>⏱️ ${p.time_label}</span>
+            <span>Focus: ${p.deep_work_count} sessions</span>
+          </div>
+          <div style="font-size: 11px; margin-top: 3px;">
+            <div>Deep Work Prob: <strong>${Math.round(p.deep_work_probability * 100)}%</strong></div>
+            <div>Sleep Prob: <strong>${Math.round(p.sleep_probability * 100)}%</strong></div>
+          </div>
+        `;
+        showAppTooltip(e.clientX, e.clientY, html);
+      });
+      col.addEventListener('mousemove', (e) => moveAppTooltip(e.clientX, e.clientY));
+      col.addEventListener('mouseleave', hideAppTooltip);
+
+      diurnalBarContainer.appendChild(col);
+    });
+  }
+
+  // ==========================================================================
+  // Feature 5: Obsidian Vault Direct Sync
+  // ==========================================================================
+  async function syncObsidian(dateStr) {
+    showToast('Syncing log to Obsidian 07_Journals...');
+    try {
+      const res = await fetch('/api/export/obsidian', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: dateStr })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      showToast(`✔ Synced to ${data.file_name}! (Habit checked off)`);
+      if (obsidianSyncMsg) {
+        obsidianSyncMsg.textContent = `✔ Successfully synchronized with ${data.file_name} (${data.total_hours.toFixed(1)}h logged). Dailies task checked off!`;
+        obsidianSyncMsg.style.color = 'var(--accent-green)';
+      }
+    } catch (e) {
+      console.error('Obsidian sync error:', e);
+      showToast('Obsidian sync failed');
+      if (obsidianSyncMsg) {
+        obsidianSyncMsg.textContent = 'Sync failed. Ensure Obsidian vault path is accessible.';
+        obsidianSyncMsg.style.color = 'var(--accent-red)';
+      }
+    }
+  }
+
+  function initObsidianSync() {
+    if (btnSyncObsidian) {
+      btnSyncObsidian.addEventListener('click', () => syncObsidian(currentDate));
+    }
+    if (btnSyncObsidianPane) {
+      btnSyncObsidianPane.addEventListener('click', () => syncObsidian(currentDate));
+    }
+  }
+
+  // ==========================================================================
+  // Feature 6: Vim / Power-User Navigation System
+  // ==========================================================================
+  function setVimMode(mode) {
+    vimMode = mode;
+    updateVimStatus();
+  }
+
+  function updateVimStatus() {
+    if (!vimStatusPill || !vimStatusText) return;
+    if (!vimModeEnabled) {
+      vimStatusPill.className = 'status-pill status-vim';
+      vimStatusPill.style.opacity = '0.4';
+      vimStatusText.textContent = 'VIM: OFF';
+      return;
+    }
+
+    vimStatusPill.style.opacity = '1';
+    vimStatusPill.className = `status-pill status-vim mode-${vimMode.toLowerCase()}`;
+    vimStatusText.textContent = vimMode;
+  }
+
+  function initVimNavigation() {
+    updateVimStatus();
+    if (vimStatusPill) {
+      vimStatusPill.addEventListener('click', () => {
+        vimModeEnabled = !vimModeEnabled;
+        localStorage.setItem('mnemosyne_vim', vimModeEnabled);
+        updateVimStatus();
+        showToast(vimModeEnabled ? 'Vim Mode Activated (NORMAL)' : 'Vim Mode Disabled');
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      // Toggle Vim with Alt+V
+      if (e.altKey && (e.key === 'v' || e.key === 'V')) {
+        e.preventDefault();
+        vimModeEnabled = !vimModeEnabled;
+        localStorage.setItem('mnemosyne_vim', vimModeEnabled);
+        updateVimStatus();
+        showToast(vimModeEnabled ? 'Vim Mode Activated' : 'Vim Mode Disabled');
+        return;
+      }
+
+      if (!vimModeEnabled) return;
+
+      const isInputActive = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+
+      if (isInputActive && e.key === 'Escape') {
+        document.activeElement.blur();
+        setVimMode('NORMAL');
+        return;
+      }
+
+      if (isInputActive) return;
+
+      if (vimMode === 'NORMAL') {
+        if (e.key === 'i' || e.key === 'a') {
+          e.preventDefault();
+          if (activeNavBlockIndex !== null) {
+            const inp = document.getElementById(`block-input-${activeNavBlockIndex}`);
+            if (inp) inp.focus();
+          }
+          return;
+        }
+
+        if (e.key === 'V' || (e.shiftKey && e.key === 'v')) {
+          e.preventDefault();
+          setVimMode('VISUAL');
+          vimVisualStartIndex = activeNavBlockIndex !== null ? activeNavBlockIndex : getCurrentBlockIndex();
+          selectRange(vimVisualStartIndex, vimVisualStartIndex);
+          showToast('VISUAL MODE — Move with j/k, press c to change, y to copy');
+          return;
+        }
+
+        if (e.key === 'y' && !e.ctrlKey) {
+          e.preventDefault();
+          if (activeNavBlockIndex !== null && dayBlocks[activeNavBlockIndex]) {
+            vimYankBuffer = dayBlocks[activeNavBlockIndex].entry || '';
+            showToast(`Yanked: "${vimYankBuffer || '(empty)'}"`);
+          }
+          return;
+        }
+
+        if (e.key === 'p' && !e.ctrlKey) {
+          e.preventDefault();
+          if (activeNavBlockIndex !== null && vimYankBuffer !== undefined) {
+            handleBlockBlur(activeNavBlockIndex, vimYankBuffer);
+            showToast(`Pasted: "${vimYankBuffer}"`);
+          }
+          return;
+        }
+
+        if (e.key === 'x') {
+          e.preventDefault();
+          if (activeNavBlockIndex !== null) {
+            handleBlockBlur(activeNavBlockIndex, '');
+            showToast('Cleared block');
+          }
+          return;
+        }
+      } else if (vimMode === 'VISUAL') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          clearSelection();
+          setVimMode('NORMAL');
+          return;
+        }
+
+        if (e.key === 'j' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          activeNavBlockIndex = Math.min(47, (activeNavBlockIndex !== null ? activeNavBlockIndex : vimVisualStartIndex) + 1);
+          selectRange(Math.min(vimVisualStartIndex, activeNavBlockIndex), Math.max(vimVisualStartIndex, activeNavBlockIndex));
+          return;
+        }
+
+        if (e.key === 'k' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          activeNavBlockIndex = Math.max(0, (activeNavBlockIndex !== null ? activeNavBlockIndex : vimVisualStartIndex) - 1);
+          selectRange(Math.min(vimVisualStartIndex, activeNavBlockIndex), Math.max(vimVisualStartIndex, activeNavBlockIndex));
+          return;
+        }
+
+        if (e.key === 'c') {
+          e.preventDefault();
+          if (batchEntryInput) {
+            batchEntryInput.focus();
+            setVimMode('INSERT');
+          }
+          return;
+        }
+
+        if (e.key === 'y') {
+          e.preventDefault();
+          if (activeNavBlockIndex !== null && dayBlocks[activeNavBlockIndex]) {
+            vimYankBuffer = dayBlocks[activeNavBlockIndex].entry || '';
+            showToast(`Yanked: "${vimYankBuffer}"`);
+            clearSelection();
+            setVimMode('NORMAL');
+          }
+          return;
+        }
+      }
+    });
+  }
+
   // --- Initializer ---
   async function init() {
     // Immediately apply saved or default theme
@@ -3392,6 +4049,11 @@
     initHeatmapHover();
     initTutorial();
     initWorkspaceTabs();
+    initDailyHeadline();
+    initTimetableTemplates();
+    initCourseTargetsAndPacing();
+    initObsidianSync();
+    initVimNavigation();
     await loadCategories();
     await loadQuickTags();
 

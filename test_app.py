@@ -361,6 +361,82 @@ class TestMnemosyne(unittest.TestCase):
         self.assertIn("top", bbox)
         self.assertIn("bottom", bbox)
 
+    def test_headline_endpoints(self):
+        # 1. Save headline
+        res = client.post("/api/headline", json={"date": "2026-11-04", "headline": "Test CSD1001 Practical"})
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["success"])
+
+        # 2. Retrieve headline
+        res = client.get("/api/headline?date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["headline"], "Test CSD1001 Practical")
+
+        # 3. Verify in week matrix
+        res = client.get("/api/week?date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        days = res.json()["days"]
+        target_day = [d for d in days if d["date"] == "2026-11-04"]
+        self.assertTrue(len(target_day) > 0)
+        self.assertEqual(target_day[0]["headline"], "Test CSD1001 Practical")
+
+    def test_timetable_and_ghost_endpoints(self):
+        # 1. Fetch template
+        res = client.get("/api/timetable/template")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("template", data)
+        self.assertIn("Monday", data["template"])
+
+        # 2. Fetch ghost for a Wednesday
+        res = client.get("/api/timetable/ghost?date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("ghost_entries", data)
+        # 2026-11-04 is a Wednesday, should have MAT1003 or CSD1001
+        self.assertIsInstance(data["ghost_entries"], dict)
+
+    def test_course_pacing_and_targets_endpoints(self):
+        # 1. Fetch current pacing
+        res = client.get("/api/course-pacing?date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("courses", data)
+        self.assertIn("total_target_hours", data)
+        self.assertIn("total_actual_hours", data)
+
+        # 2. Update targets
+        new_targets = {"#csd1001": 10.0, "#mat1003": 7.0}
+        res = client.post("/api/course-targets", json={"targets": new_targets})
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["success"])
+
+        # 3. Re-verify pacing incorporates updated targets
+        res = client.get("/api/course-pacing?date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        courses = {c["tag"]: c for c in res.json()["courses"]}
+        self.assertEqual(courses["#csd1001"]["target_hours"], 10.0)
+
+    def test_chronobiology_endpoint(self):
+        res = client.get("/api/chronobiology?days=30&date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("avg_sleep_hours", data)
+        self.assertIn("social_jetlag_minutes", data)
+        self.assertIn("chronotype", data)
+        self.assertIn("peak_focus_window", data)
+        self.assertIn("diurnal_profile", data)
+        self.assertEqual(len(data["diurnal_profile"]), 48)
+
+    def test_obsidian_sync_endpoint(self):
+        res = client.post("/api/export/obsidian", json={"date": "2026-11-04"})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertIn("file_path", data)
+        self.assertIn("file_name", data)
+        self.assertTrue(os.path.exists(data["file_path"]))
+
 if __name__ == "__main__":
     unittest.main()
 

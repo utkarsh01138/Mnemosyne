@@ -2969,3 +2969,453 @@ body.has-custom-wallpaper .lastweek-comparison-wrapper {
   border-color: var(--accent-blue);
 }
 
+/* ==========================================================================
+   Daily Headline Banner
+   ========================================================================== */
+.daily-headline-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 6px 12px 10px 12px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: border-color 0.2s ease;
+}
+
+.daily-headline-card:focus-within {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(122, 162, 247, 0.15);
+}
+
+.headline-icon {
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+.daily-headline-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.daily-headline-input::placeholder {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.headline-indicator {
+  font-size: 10px;
+  color: var(--accent-green);
+  font-weight: 600;
+  padding: 1px 6px;
+  background: rgba(158, 206, 106, 0.15);
+  border-radius: 4px;
+  animation: fadeIn 0.2s ease;
+}
+
+/* Weekly Column Headline */
+.week-col-headline {
+  font-size: 9.5px;
+  color: var(--accent-cyan);
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 4px;
+  margin-top: 2px;
+  background: rgba(122, 162, 247, 0.08);
+  border-radius: 3px;
+  text-align: center;
+}
+
+/* ==========================================================================
+   Vim Mode Status Pill
+   ========================================================================== */
+.status-pill.status-vim {
+  background: rgba(187, 154, 247, 0.12);
+  border-color: rgba(187, 154, 247, 0.35);
+  color: var(--accent-purple);
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+
+.status-pill.status-vim.mode-insert {
+  background: rgba(158, 206, 106, 0.15);
+  border-color: rgba(158, 206, 106, 0.4);
+  color: var(--accent-green);
+}
+
+.status-pill.status-vim.mode-visual {
+  background: rgba(224, 175, 104, 0.15);
+  border-color: rgba(224, 175, 104, 0.4);
+  color: var(--accent-yellow);
+}
+
+/* ==========================================================================
+   Ghost Infill Styles (Planned vs Actual)
+   ========================================================================== */
+.block-row.is-ghost .block-input {
+  color: var(--text-muted);
+  font-style: italic;
+  opacity: 0.65;
+}
+
+.block-row.is-ghost {
+  border-left: 2px dashed rgba(187, 154, 247, 0.45);
+}
+
+.ghost-badge {
+  font-size: 9px;
+  color: var(--accent-purple);
+  background: rgba(187, 154, 247, 0.15);
+  padding: 1px 4px;
+  border-radius: 3px;
+  margin-left: 4px;
+  user-select: none;
+}
+
+.ghost-accept-btn {
+  background: transparent;
+  border: 1px solid rgba(187, 154, 247, 0.4);
+  color: var(--accent-purple);
+  font-size: 10px;
+  border-radius: 4px;
+  padding: 1px 5px;
+  cursor: pointer;
+  margin-left: auto;
+  transition: all 0.15s ease;
+}
+
+.ghost-accept-btn:hover {
+  background: var(--accent-purple);
+  color: #fff;
+}
+
+.time-cell.is-ghost .weekly-cell-input {
+  color: var(--text-muted);
+  font-style: italic;
+  opacity: 0.6;
+}
+
+.time-cell.is-ghost {
+  border-left: 2px dashed rgba(187, 154, 247, 0.45) !important;
+}
+
+/* ==========================================================================
+   Coursework Pacing & Targets
+   ========================================================================== */
+.course-pacing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.pacing-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.pacing-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.pacing-tag {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--accent-blue);
+}
+
+.pacing-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.pacing-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  margin-left: 6px;
+}
+
+.pacing-badge.status-success {
+  background: rgba(158, 206, 106, 0.15);
+  color: var(--accent-green);
+  border: 1px solid rgba(158, 206, 106, 0.3);
+}
+
+.pacing-badge.status-info {
+  background: rgba(122, 162, 247, 0.15);
+  color: var(--accent-blue);
+  border: 1px solid rgba(122, 162, 247, 0.3);
+}
+
+.pacing-badge.status-warning {
+  background: rgba(224, 175, 104, 0.15);
+  color: var(--accent-yellow);
+  border: 1px solid rgba(224, 175, 104, 0.3);
+}
+
+.pacing-bar-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+}
+
+.pacing-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+/* ==========================================================================
+   Chronobiology & Circadian Dashboard
+   ========================================================================== */
+.chronotype-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-cyan);
+  background: rgba(125, 207, 255, 0.12);
+  border: 1px solid rgba(125, 207, 255, 0.25);
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+
+.chrono-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.chrono-metric-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chrono-val {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.chrono-lbl {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.diurnal-chart-wrap {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 10px;
+}
+
+.diurnal-chart-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.diurnal-bar-container {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 80px;
+  padding-top: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.diurnal-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  position: relative;
+  cursor: pointer;
+}
+
+.diurnal-bar {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  transition: height 0.2s ease, opacity 0.15s ease;
+}
+
+.diurnal-col:hover .diurnal-bar {
+  opacity: 0.85;
+}
+
+/* ==========================================================================
+   Obsidian Sync Section
+   ========================================================================== */
+.obsidian-sync-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 14px;
+}
+
+.obsidian-status-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 8px;
+}
+
+.obsidian-path {
+  display: block;
+  font-size: 10.5px;
+  color: var(--accent-purple);
+  background: rgba(187, 154, 247, 0.08);
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin: 6px 0;
+}
+
+.obsidian-sync-msg {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* ==========================================================================
+   Timetable Modal
+   ========================================================================== */
+.timetable-modal-card {
+  max-width: 720px;
+}
+
+.timetable-day-selector {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.tt-day-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tt-day-btn.active {
+  background: var(--accent-blue);
+  color: #fff;
+  border-color: var(--accent-blue);
+  font-weight: 600;
+}
+
+.timetable-slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 10px 0;
+}
+
+.tt-slot-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.tt-slot-time {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tt-slot-select {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.tt-slot-entry {
+  flex: 1;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.tt-slot-delete {
+  background: transparent;
+  border: none;
+  color: #ff4d6d;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+/* Course Targets Modal */
+.course-targets-card {
+  max-width: 460px;
+}
+
+.target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.target-tag-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-blue);
+}
+
+.target-hours-input {
+  width: 70px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 4px 8px;
+  text-align: right;
+  font-size: 12px;
+}
+

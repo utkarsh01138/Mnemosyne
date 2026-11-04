@@ -94,6 +94,23 @@
         <span class="btn-label">Tags</span>
       </button>
 
+      <!-- Timetable Template Trigger -->
+      <button id="btn-open-timetable" class="tool-btn" title="University Timetable & Recurring Templates">
+        <span class="icon">📅</span>
+        <span class="btn-label">Timetable</span>
+      </button>
+
+      <!-- Sync to Obsidian Journal Trigger -->
+      <button id="btn-sync-obsidian" class="tool-btn" title="Sync Today's Log directly to Obsidian 07_Journals">
+        <span class="icon">📓</span>
+        <span class="btn-label">Obsidian</span>
+      </button>
+
+      <!-- Vim Mode Status Pill -->
+      <div id="vim-status-pill" class="status-pill status-vim" title="Vim Grid Mode: Alt+V to toggle">
+        <span id="vim-status-text">NORMAL</span>
+      </div>
+
       <!-- Save Status Pill -->
       <div id="save-status-pill" class="status-pill status-saved" title="Auto-save status">
         <span class="status-dot"></span>
@@ -144,6 +161,13 @@
             <span class="icon">⚡</span> Fill Last Week
           </button>
         </div>
+      </div>
+
+      <!-- Daily Headline Micro-Log Banner -->
+      <div class="daily-headline-card" id="daily-headline-card">
+        <span class="headline-icon" title="Daily Narrative Headline">📰</span>
+        <input type="text" id="daily-headline-input" class="daily-headline-input" placeholder="Add headline for this day (e.g. CSD practical + compiler milestone)..." autocomplete="off" />
+        <span id="headline-save-indicator" class="headline-indicator hidden">Saved</span>
       </div>
 
       <!-- Quick-Tap Frequent Tags Bar -->
@@ -342,6 +366,64 @@
             <h3 class="section-title">Top Activity Tags</h3>
             <div class="top-tags-cloud" id="top-tags-cloud">
               <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Coursework & Semester Goal Pacing -->
+          <div class="stats-section" id="course-pacing-section">
+            <div class="section-title-row">
+              <h3 class="section-title">🎯 Coursework & Goal Pacing (This Week)</h3>
+              <button id="btn-edit-course-targets" class="tool-btn small-btn" title="Edit Weekly Target Hours per course">⚙️ Set Targets</button>
+            </div>
+            <div class="course-pacing-list" id="course-pacing-list">
+              <div class="loading-placeholder">Loading course pacing...</div>
+            </div>
+          </div>
+
+          <!-- Chronobiology & Circadian Rhythm -->
+          <div class="stats-section" id="chronobiology-section">
+            <div class="section-title-row">
+              <h3 class="section-title">🌙 Chronobiology & Circadian Rhythm</h3>
+              <span id="chronotype-badge" class="chronotype-pill">Analyzing...</span>
+            </div>
+            <div class="chrono-metrics-grid" id="chrono-metrics-grid">
+              <div class="chrono-metric-card">
+                <span class="chrono-val" id="chrono-sleep-avg">-</span>
+                <span class="chrono-lbl">Avg Sleep</span>
+              </div>
+              <div class="chrono-metric-card">
+                <span class="chrono-val" id="chrono-midpoint-weekday">-</span>
+                <span class="chrono-lbl">Weekday Midpoint</span>
+              </div>
+              <div class="chrono-metric-card">
+                <span class="chrono-val" id="chrono-social-jetlag">-</span>
+                <span class="chrono-lbl">Social Jetlag</span>
+              </div>
+              <div class="chrono-metric-card">
+                <span class="chrono-val" id="chrono-peak-window">-</span>
+                <span class="chrono-lbl">Peak Focus Window</span>
+              </div>
+            </div>
+            <!-- 24-Hour Diurnal Focus Chart -->
+            <div class="diurnal-chart-wrap">
+              <div class="diurnal-chart-header">
+                <span class="chart-subhead">24-Hour Diurnal Focus Distribution (48 Blocks)</span>
+                <span class="chart-legend">🟦 Sleep · 🟧 Deep Work (Study + Projects)</span>
+              </div>
+              <div class="diurnal-bar-container" id="diurnal-bar-container"></div>
+            </div>
+          </div>
+
+          <!-- Obsidian Vault Direct Sync Card -->
+          <div class="stats-section obsidian-sync-section">
+            <div class="section-title-row">
+              <h3 class="section-title">📓 Obsidian Vault Integration</h3>
+              <button id="btn-sync-obsidian-pane" class="btn-primary-action small-btn">⚡ Sync Today to Obsidian</button>
+            </div>
+            <div class="obsidian-status-box" id="obsidian-status-box">
+              <span class="obsidian-path-label">Destination Vault:</span>
+              <code class="obsidian-path">Obsidian Stuff/Notes/07_Journals</code>
+              <p id="obsidian-sync-msg" class="obsidian-sync-msg">Logs can be automatically synchronized into your daily journal note with checklist completion.</p>
             </div>
           </div>
         </div>
@@ -545,6 +627,34 @@
               <kbd class="key-badge">?</kbd>
             </div>
           </div>
+
+          <div class="shortcut-group">
+            <h4 class="shortcut-group-title">⚡ Vim Power-User Motions</h4>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Toggle Vim Mode On / Off</span>
+              <kbd class="key-badge">Alt + V</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Normal / Insert Mode</span>
+              <div class="key-combo"><kbd class="key-badge">Esc</kbd> / <kbd class="key-badge">i</kbd></div>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Visual Multi-Block Selection</span>
+              <kbd class="key-badge">V</kbd>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Yank (Copy) / Paste Block</span>
+              <div class="key-combo"><kbd class="key-badge">yy</kbd> / <kbd class="key-badge">p</kbd></div>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Delete / Clear Block Entry</span>
+              <div class="key-combo"><kbd class="key-badge">x</kbd> or <kbd class="key-badge">dd</kbd></div>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-desc">Force Background Git Sync</span>
+              <kbd class="key-badge">:w</kbd>
+            </div>
+          </div>
         </div>
       </div>
       <div class="modal-footer shortcuts-modal-footer">
@@ -738,6 +848,68 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=3.7"></script>
+  <!-- University Timetable & Templates Modal -->
+  <div id="timetable-modal" class="modal-backdrop hidden">
+    <div class="modal-card timetable-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>📅 University Timetable & Ghost Infill</h3>
+          <p>Configure recurring weekly classes for SNU semester courses to auto-suggest on empty blocks</p>
+        </div>
+        <button id="btn-close-timetable" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="modal-body timetable-body">
+        <div class="timetable-day-selector" id="timetable-day-selector">
+          <button class="tt-day-btn active" data-day="Monday">Monday</button>
+          <button class="tt-day-btn" data-day="Tuesday">Tuesday</button>
+          <button class="tt-day-btn" data-day="Wednesday">Wednesday</button>
+          <button class="tt-day-btn" data-day="Thursday">Thursday</button>
+          <button class="tt-day-btn" data-day="Friday">Friday</button>
+          <button class="tt-day-btn" data-day="Saturday">Saturday</button>
+          <button class="tt-day-btn" data-day="Sunday">Sunday</button>
+        </div>
+
+        <div class="timetable-slots-container">
+          <div class="timetable-slots-header">
+            <h4 id="tt-active-day-heading">Monday Scheduled Classes</h4>
+            <button id="btn-add-timetable-slot" class="tool-btn small-btn">+ Add Class Slot</button>
+          </div>
+          <div id="timetable-slots-list" class="timetable-slots-list">
+            <!-- Slots rendered by JS -->
+          </div>
+        </div>
+
+        <div class="timetable-actions">
+          <button id="btn-save-timetable" class="btn-primary-action">Save Timetable Templates</button>
+          <button id="btn-cancel-timetable" class="batch-btn cancel-btn">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Course Targets Editor Modal -->
+  <div id="course-targets-modal" class="modal-backdrop hidden">
+    <div class="modal-card course-targets-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>🎯 Weekly Course Target Allocations</h3>
+          <p>Set ideal weekly target hours for your university courses and projects</p>
+        </div>
+        <button id="btn-close-course-targets" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="course-targets-form" class="course-targets-form">
+          <!-- Form fields generated by JS -->
+        </div>
+        <div class="timetable-actions">
+          <button id="btn-save-course-targets" class="btn-primary-action">Save Target Hours</button>
+          <button id="btn-cancel-course-targets" class="batch-btn cancel-btn">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/script.js?v=4.0"></script>
 </body>
 </html>
