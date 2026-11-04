@@ -296,6 +296,71 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(res_del.status_code, 200)
         self.assertTrue(res_del.json()["success"])
 
+    def test_university_course_tags_classification(self):
+        from app import parse_entry
+        courses = ["csd1001", "sns1001", "ece1001", "phy1011", "soe4801", "mat1003", "csd", "sns", "mat"]
+        for course in courses:
+            code, tags = parse_entry(f"Attending lecture #{course}")
+            self.assertEqual(code, 1, f"Course #{course} should map to Category 1 (Study)")
+            self.assertIn(course, tags)
+
+    def test_batch_tag_add_endpoint(self):
+        payload = {
+            "tags": ["csd1001_test", "mat1003_test"],
+            "category_code": 1,
+            "reclassify": False
+        }
+        res = client.post("/api/tags/batch", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertIn("csd1001_test", data["tags_added"])
+        self.assertIn("mat1003_test", data["tags_added"])
+
+        # Clean up custom tags
+        client.delete("/api/tags/custom/csd1001_test?reclassify=false")
+        client.delete("/api/tags/custom/mat1003_test?reclassify=false")
+
+    def test_find_and_replace_endpoint(self):
+        # 1. Preview mode (dry_run=True)
+        payload = {
+            "find_text": "#cs",
+            "replace_text": "#csd1001",
+            "whole_word_only": True,
+            "case_sensitive": False,
+            "dry_run": True
+        }
+        res = client.post("/api/tools/find-replace", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["dry_run"])
+        self.assertIn("count", data)
+        self.assertIsInstance(data["affected_rows"], list)
+
+        # 2. Test whole-word boundary logic on sample string
+        import re
+        escaped_find = re.escape("#cs")
+        pattern = re.compile(escaped_find + r'(?![a-zA-Z0-9_&])', re.IGNORECASE)
+        # Should match #cs
+        self.assertTrue(bool(pattern.search("Studying #cs notes")))
+        # Should NOT match inside #csd1001
+        self.assertIsNone(pattern.search("Studying #csd1001 notes"))
+
+    def test_heatmap_matrix_endpoint(self):
+        res = client.get("/api/heatmap/matrix?range=7d&date=2026-11-02")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["range"], "7d")
+        self.assertIn("dates", data)
+        self.assertIn("bbox", data)
+        self.assertIn("grid", data)
+        self.assertIn("category_info", data)
+        bbox = data["bbox"]
+        self.assertIn("left", bbox)
+        self.assertIn("right", bbox)
+        self.assertIn("top", bbox)
+        self.assertIn("bottom", bbox)
+
 if __name__ == "__main__":
     unittest.main()
 

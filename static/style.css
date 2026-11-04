@@ -252,16 +252,18 @@ body {
 .app-header {
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 8px 16px;
+  padding: 8px 18px 8px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-shrink: 0;
   z-index: 50;
+  box-sizing: border-box;
 }
 
 .header-brand {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -397,7 +399,9 @@ body {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .tool-btn {
@@ -548,6 +552,8 @@ body {
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-dot {
@@ -2688,5 +2694,227 @@ body.has-custom-wallpaper .lastweek-comparison-wrapper {
   .analytics-filters {
     grid-template-columns: 1fr;
   }
+}
+
+/* Responsive Desktop Header Optimization (Prevents Git pill clipping) */
+@media (min-width: 769px) and (max-width: 1380px) {
+  .header-actions .tool-btn .btn-label {
+    display: none;
+  }
+  .header-actions .tool-btn {
+    padding: 6px 8px;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+  .date-navigator {
+    gap: 4px;
+  }
+}
+
+/* Universal Rich Floating Tooltip */
+.app-tooltip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  background: rgba(22, 22, 30, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 8px 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+  max-width: 320px;
+  line-height: 1.4;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.1s ease, transform 0.1s ease;
+}
+
+.app-tooltip.hidden {
+  opacity: 0;
+  display: none !important;
+}
+
+.tooltip-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.tooltip-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 11px;
+  margin: 3px 0;
+}
+
+.tooltip-cat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.tooltip-entry-body {
+  font-size: 11.5px;
+  color: var(--text-primary);
+  word-break: break-word;
+  margin: 4px 0;
+}
+
+.tooltip-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.tooltip-tag-pill {
+  font-size: 9.5px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: var(--accent-cyan);
+}
+
+/* Append Tag button in batch bar */
+.batch-btn.append-btn {
+  background: rgba(187, 154, 247, 0.18);
+  border: 1px solid rgba(187, 154, 247, 0.35);
+  color: var(--accent-purple);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.batch-btn.append-btn:hover {
+  background: rgba(187, 154, 247, 0.32);
+  border-color: var(--accent-purple);
+}
+
+/* Find & Replace Modal & Diff Styles */
+.find-replace-card {
+  max-width: 620px;
+  width: 95%;
+}
+
+.fr-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 16px;
+}
+
+.fr-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.fr-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.fr-preview-container {
+  margin-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+}
+
+.fr-preview-header h4 {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.fr-diff-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+.fr-diff-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+}
+
+.fr-diff-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  margin-bottom: 3px;
+}
+
+.fr-diff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fr-diff-old {
+  color: #ff7b72;
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+.fr-diff-arrow {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.fr-diff-new {
+  color: #7ee787;
+  font-weight: 500;
+}
+
+/* Form Textarea for Batch Tags */
+.form-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 8px 10px;
+  resize: vertical;
+  outline: none;
+}
+
+.form-textarea:focus {
+  border-color: var(--accent-blue);
 }
 

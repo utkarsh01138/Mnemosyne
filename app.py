@@ -334,7 +334,9 @@ THEME_HEATMAP_STYLES = {
 TAG_TO_CATEGORY: Dict[str, int] = {
     # 0: Sleep
     'sleep': 0, 'asleep': 0, 'nap': 0,
-    # 1: Study
+    # 1: Study (Academics & Semester Course Codes)
+    'csd1001': 1, 'sns1001': 1, 'ece1001': 1, 'phy1011': 1, 'soe4801': 1, 'mat1003': 1,
+    'csd': 1, 'sns': 1, 'mat': 1,
     'math': 1, 'phy': 1, 'physics': 1, 'cs': 1, 'study': 1, 'chem': 1, 'chemistry': 1,
     'eng': 1, 'english': 1, 'notes': 1, 'pyp': 1, 'pyq': 1, 'ece': 1, 'evs': 1,
     'quiz': 1, 'interview': 1, 'duolingo': 1, 'astro': 1,
@@ -741,6 +743,123 @@ class DataEngine:
                 os.replace(temp_path, self.csv_path)
                 
         return updated_count
+
+    def batch_reclassify_tags(self, tags: List[str], category_code: int, reclassify_historical: bool = True) -> int:
+        """Batch assign multiple tags to a category in one transaction."""
+        custom_tags = load_custom_tags()
+        clean_tags = []
+        for t in tags:
+            clean = t.lstrip("#").strip().lower()
+            if clean:
+                TAG_TO_CATEGORY[clean] = category_code
+                custom_tags[clean] = category_code
+                clean_tags.append(clean)
+        
+        save_custom_tags(custom_tags)
+
+        updated_count = 0
+        if reclassify_historical and clean_tags and not self.df.empty:
+            regex_union = "|".join([re.escape(t) for t in clean_tags])
+            pattern = r'(?:^|;)(?:' + regex_union + r')(?:;|$)'
+            mask = self.df["all_tags_array"].astype(str).str.contains(pattern, na=False)
+            indices_to_update = self.df[mask].index
+            for idx in indices_to_update:
+                entry_text = str(self.df.at[idx, "entry"])
+                new_code, new_tags = parse_entry(entry_text)
+                self.df.at[idx, "primary_category_code"] = new_code
+                self.df.at[idx, "all_tags_array"] = new_tags
+                updated_count += 1
+            
+            if updated_count > 0:
+                temp_path = self.csv_path + ".tmp"
+                self.df.to_csv(temp_path, index=False, quoting=csv.QUOTE_MINIMAL)
+                os.replace(temp_path, self.csv_path)
+
+        return updated_count
+
+    def find_and_replace(
+        self,
+        find_text: str,
+        replace_text: str,
+        whole_word_only: bool = True,
+        case_sensitive: bool = False,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        dry_run: bool = True
+    ) -> dict:
+        """
+        Find and replace text or tags across historical blocks.
+        When dry_run=True, previews changes without writing.
+        """
+        raw_find = (find_text or "").strip()
+        raw_replace = (replace_text or "").strip()
+        if not raw_find:
+            return {"count": 0, "affected_rows": [], "dry_run": dry_run}
+
+        escaped_find = re.escape(raw_find)
+        if whole_word_only:
+            if raw_find.startswith("#"):
+                pattern_str = escaped_find + r'(?![a-zA-Z0-9_&])'
+            else:
+                pattern_str = r'\b' + escaped_find + r'\b'
+        else:
+            pattern_str = escaped_find
+
+        flags = 0 if case_sensitive else re.IGNORECASE
+        try:
+            regex = re.compile(pattern_str, flags)
+        except Exception as e:
+            return {"error": f"Invalid search pattern: {e}", "count": 0, "affected_rows": []}
+
+        affected_rows = []
+        indices_to_update = []
+        new_entries = {}
+
+        df_subset = self.df
+        if start_date:
+            df_subset = df_subset[df_subset["date"] >= start_date]
+        if end_date:
+            df_subset = df_subset[df_subset["date"] <= end_date]
+
+        for idx, row in df_subset.iterrows():
+            entry_text = str(row["entry"]) if pd.notna(row["entry"]) else ""
+            if not entry_text:
+                continue
+
+            if regex.search(entry_text):
+                updated_entry = regex.sub(raw_replace, entry_text)
+                if updated_entry != entry_text:
+                    indices_to_update.append(idx)
+                    new_entries[idx] = updated_entry
+                    affected_rows.append({
+                        "date": str(row["date"]),
+                        "block_index": int(row["block_index"]),
+                        "time_label": str(row["time_label"]),
+                        "old_entry": entry_text,
+                        "new_entry": updated_entry
+                    })
+
+        # If not dry run, apply to dataframe and persist atomically
+        if not dry_run and indices_to_update:
+            for idx in indices_to_update:
+                upd = new_entries[idx]
+                code, tags_str = parse_entry(upd)
+                self.df.at[idx, "entry"] = upd
+                self.df.at[idx, "primary_category_code"] = code
+                self.df.at[idx, "all_tags_array"] = tags_str
+
+            temp_path = self.csv_path + ".tmp"
+            self.df.to_csv(temp_path, index=False, quoting=csv.QUOTE_MINIMAL)
+            os.replace(temp_path, self.csv_path)
+
+        return {
+            "find_text": raw_find,
+            "replace_text": raw_replace,
+            "dry_run": dry_run,
+            "count": len(affected_rows),
+            "affected_rows": affected_rows[:100],  # Return up to 100 preview diffs
+            "total_matches": len(affected_rows)
+        }
 
     def get_tag_directory(self) -> dict:
         """
@@ -1162,6 +1281,17 @@ class HeatmapGenerator:
         ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6")
 
         plt.tight_layout()
+        pos = ax.get_position()
+        self.last_metadata = {
+            "range": range_type,
+            "dates": list(pivot_df.index),
+            "bbox": {
+                "left": round(float(pos.x0), 4),
+                "right": round(float(pos.x1), 4),
+                "top": round(float(1.0 - pos.y1), 4),
+                "bottom": round(float(1.0 - pos.y0), 4)
+            }
+        }
         os.makedirs(os.path.dirname(self.output_path), exist_ok=True)
         temp_img_path = self.output_path + ".tmp.png"
         fig.savefig(temp_img_path, dpi=110, facecolor=fig.get_facecolor(), edgecolor="none")
@@ -1307,11 +1437,88 @@ class HeatmapGenerator:
             ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=8)
 
         plt.tight_layout()
+        pos = ax.get_position()
+        self.last_metadata = {
+            "range": range_type,
+            "dates": list(pivot_df.index),
+            "bbox": {
+                "left": round(float(pos.x0), 4),
+                "right": round(float(pos.x1), 4),
+                "top": round(float(1.0 - pos.y1), 4),
+                "bottom": round(float(1.0 - pos.y0), 4)
+            }
+        }
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=110, facecolor=fig.get_facecolor(), edgecolor="none")
         plt.close(fig)
         buf.seek(0)
         return buf.getvalue()
+
+    def get_scoped_matrix(self, range_type: str = "30d", reference_date: Optional[str] = None) -> dict:
+        df = self.data_engine.df.copy()
+        if df.empty:
+            return {"dates": [], "bbox": {}, "grid": {}, "category_info": CATEGORY_INFO}
+
+        all_dates = sorted(df["date"].unique())
+        if not all_dates:
+            return {"dates": [], "bbox": {}, "grid": {}, "category_info": CATEGORY_INFO}
+
+        ref_date = reference_date if (reference_date and reference_date in all_dates) else all_dates[-1]
+
+        if range_type == "7d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 6)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+        elif range_type == "14d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 13)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+        elif range_type == "30d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 29)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+        elif range_type == "90d":
+            ref_idx = all_dates.index(ref_date)
+            start_idx = max(0, ref_idx - 89)
+            selected_dates = all_dates[start_idx : ref_idx + 1]
+        else:
+            selected_dates = all_dates
+
+        sub_df = df[df["date"].isin(selected_dates)]
+        matrix_lookup = {}
+        for _, row in sub_df.iterrows():
+            d = str(row["date"])
+            b = int(row["block_index"])
+            if d not in matrix_lookup:
+                matrix_lookup[d] = {}
+            ent = str(row["entry"]) if pd.notna(row["entry"]) else ""
+            code = int(row["primary_category_code"]) if pd.notna(row["primary_category_code"]) else -2
+            tags = str(row["all_tags_array"]) if pd.notna(row["all_tags_array"]) else ""
+            matrix_lookup[d][b] = {
+                "entry": ent,
+                "code": code,
+                "tags": [t for t in tags.split(";") if t]
+            }
+
+        dates_meta = []
+        for d in selected_dates:
+            try:
+                dt_obj = datetime.date.fromisoformat(d)
+                dates_meta.append({"date": d, "weekday": dt_obj.strftime("%A"), "weekday_short": dt_obj.strftime("%a")})
+            except Exception:
+                dates_meta.append({"date": d, "weekday": "", "weekday_short": ""})
+
+        bbox = getattr(self, "last_metadata", {}).get("bbox", {
+            "left": 0.08, "right": 0.98, "top": 0.05, "bottom": 0.95
+        })
+
+        return {
+            "range": range_type,
+            "dates": dates_meta,
+            "bbox": bbox,
+            "grid": matrix_lookup,
+            "category_info": CATEGORY_INFO
+        }
 
 
 from contextlib import asynccontextmanager
@@ -1352,6 +1559,21 @@ class BlockUpdate(BaseModel):
 class BatchUpdateRequest(BaseModel):
     date: str
     updates: List[BlockUpdate]
+
+class BatchTagAddRequest(BaseModel):
+    tags: List[str]
+    category_code: int = Field(..., ge=-1, le=9)
+    reclassify_historical: bool = True
+    reclassify: Optional[bool] = None
+
+class FindReplaceRequest(BaseModel):
+    find_text: str
+    replace_text: str
+    whole_word_only: bool = True
+    case_sensitive: bool = False
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    dry_run: bool = True
 
 class TagEditRequest(BaseModel):
     tag: str
@@ -1571,6 +1793,53 @@ async def delete_custom_tag(tag: str, reclassify: bool = Query(True)):
         "restored_category_name": cat_info["name"],
         "updated_blocks_count": updated_count
     }
+
+@app.post("/api/tags/batch")
+async def batch_add_tags(payload: BatchTagAddRequest):
+    reclass = payload.reclassify if payload.reclassify is not None else payload.reclassify_historical
+    updated_count = data_engine.batch_reclassify_tags(
+        tags=payload.tags,
+        category_code=payload.category_code,
+        reclassify_historical=reclass
+    )
+    if updated_count > 0:
+        heatmap_gen.schedule_render()
+        git_saver.schedule_sync()
+    
+    cat_info = CATEGORY_INFO.get(payload.category_code, CATEGORY_INFO[-1])
+    return {
+        "success": True,
+        "tags_added": payload.tags,
+        "tags_count": len(payload.tags),
+        "category_code": payload.category_code,
+        "category_name": cat_info["name"],
+        "category_color": cat_info["color"],
+        "updated_blocks_count": updated_count
+    }
+
+@app.post("/api/tools/find-replace")
+async def find_replace(payload: FindReplaceRequest):
+    result = data_engine.find_and_replace(
+        find_text=payload.find_text,
+        replace_text=payload.replace_text,
+        whole_word_only=payload.whole_word_only,
+        case_sensitive=payload.case_sensitive,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        dry_run=payload.dry_run
+    )
+    if not payload.dry_run and result.get("count", 0) > 0:
+        heatmap_gen.schedule_render()
+        git_saver.schedule_sync()
+
+    return result
+
+@app.get("/api/heatmap/matrix")
+def get_heatmap_matrix(
+    range: str = Query("30d", pattern=r"^(7d|14d|30d|90d|all)$"),
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+):
+    return heatmap_gen.get_scoped_matrix(range_type=range, reference_date=date)
 
 @app.get("/analytics/search")
 def analytics_search(

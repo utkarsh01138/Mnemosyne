@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3.5">
+  <link rel="stylesheet" href="/static/style.css?v=3.6">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -133,7 +133,8 @@
       </div>
       <div class="batch-input-wrap">
         <input type="text" id="batch-entry-input" placeholder="Type entry once with #tags (e.g. CS Practical #cs)..." autocomplete="off">
-        <button id="btn-batch-apply" class="batch-btn apply-btn">Apply to Selection</button>
+        <button id="btn-batch-apply" class="batch-btn apply-btn" title="Replace selection with this entry">Apply</button>
+        <button id="btn-batch-append" class="batch-btn append-btn" title="Append tag to existing text in selected blocks">+ Append Tag</button>
         <button id="btn-batch-cancel" class="batch-btn cancel-btn">Clear</button>
       </div>
     </div>
@@ -141,6 +142,9 @@
 
   <!-- Smart Autocomplete Floating Dropdown Menu -->
   <div id="autocomplete-dropdown" class="autocomplete-dropdown hidden"></div>
+
+  <!-- Universal Rich Hover Tooltip -->
+  <div id="app-tooltip" class="app-tooltip hidden" aria-hidden="true"></div>
 
   <!-- Main Split Layout -->
   <main class="app-layout">
@@ -595,9 +599,11 @@
       <div class="modal-body tag-directory-body">
         <div class="tag-directory-search-bar">
           <span class="search-icon">🔍</span>
-          <input type="text" id="tag-directory-search-input" placeholder="Search tags or categories (e.g. #math, study, gym)..." autocomplete="off">
+          <input type="text" id="tag-directory-search-input" placeholder="Search tags or categories (e.g. #csd1001, study, gym)..." autocomplete="off">
           <button id="btn-clear-tag-search" class="clear-search-btn hidden">&times;</button>
-          <button id="btn-open-tag-editor" class="tool-btn add-tag-btn" title="Add a new custom tag or reassign an existing tag">✏️ + Add / Edit Tag</button>
+          <button id="btn-open-tag-editor" class="tool-btn add-tag-btn" title="Add a custom tag or reassign an existing tag">✏️ + Edit Tag</button>
+          <button id="btn-open-tag-batch" class="tool-btn add-tag-btn" title="Add multiple course tags at once">⚡ + Batch Add</button>
+          <button id="btn-open-find-replace" class="tool-btn add-tag-btn action-highlight" title="Find & Replace historical tags or text across logs">🔄 Find & Replace</button>
         </div>
 
         <!-- Inline Tag Editor Panel -->
@@ -646,6 +652,47 @@
           </div>
         </div>
 
+        <!-- Inline Batch Tag Add Panel -->
+        <div id="tag-batch-panel" class="tag-editor-panel hidden">
+          <div class="tag-editor-header">
+            <h4>⚡ Batch Register Course / Category Tags</h4>
+            <button id="btn-close-tag-batch" class="modal-close-btn">&times;</button>
+          </div>
+          <div class="tag-editor-form">
+            <div class="form-group">
+              <label for="tag-batch-input">Enter tags (comma, space, or newline separated):</label>
+              <textarea id="tag-batch-input" rows="3" class="form-textarea" placeholder="e.g. #csd1001, #sns1001, #ece1001, #phy1011, #soe4801, #mat1003"></textarea>
+            </div>
+            <div class="form-row-grid">
+              <div class="form-group">
+                <label for="tag-batch-category">Assign to Category Folder</label>
+                <select id="tag-batch-category" class="tag-category-select">
+                  <option value="1" selected>1: Study (Courses / Academics)</option>
+                  <option value="2">2: School (College / Classes)</option>
+                  <option value="3">3: Projects (Builds / Research)</option>
+                  <option value="4">4: Exercise</option>
+                  <option value="5">5: Social</option>
+                  <option value="6">6: Rest & Recuperation</option>
+                  <option value="7">7: Chores</option>
+                  <option value="8">8: Travel</option>
+                  <option value="9">9: Miscellaneous</option>
+                  <option value="0">0: Sleep</option>
+                </select>
+              </div>
+              <div class="form-group-checkbox" style="align-self: flex-end; margin-bottom: 8px;">
+                <label>
+                  <input type="checkbox" id="tag-batch-reclassify" checked>
+                  <span>Reclassify historical log blocks</span>
+                </label>
+              </div>
+            </div>
+            <div class="tag-editor-actions">
+              <button id="btn-save-tag-batch" class="btn-primary-action small-btn">Batch Register Tags</button>
+              <button id="btn-cancel-tag-batch" class="batch-btn cancel-btn small-btn">Cancel</button>
+            </div>
+          </div>
+        </div>
+
         <div class="tag-directory-grid" id="tag-directory-grid">
           <div class="loading-placeholder">Loading tag folders...</div>
         </div>
@@ -653,6 +700,63 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=3.5"></script>
+  <!-- Find & Replace Historical Entries Modal -->
+  <div id="find-replace-modal" class="modal-backdrop hidden">
+    <div class="modal-card find-replace-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>🔄 Historical Find & Replace</h3>
+          <p>Safely rename tags or replace text across your entire log history</p>
+        </div>
+        <button id="btn-close-find-replace" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="find-replace-form">
+          <div class="form-row-grid">
+            <div class="form-group">
+              <label for="fr-find-input">Find Tag / Text:</label>
+              <input type="text" id="fr-find-input" placeholder="e.g. #cs or math" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label for="fr-replace-input">Replace With:</label>
+              <input type="text" id="fr-replace-input" placeholder="e.g. #csd1001 or study" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="fr-options-row">
+            <label class="fr-option">
+              <input type="checkbox" id="fr-whole-word" checked>
+              <span>Whole tag / word only (prevents #cs replacing inside #csd1001)</span>
+            </label>
+            <label class="fr-option">
+              <input type="checkbox" id="fr-case-sensitive">
+              <span>Match case</span>
+            </label>
+          </div>
+
+          <div class="fr-actions">
+            <button id="btn-fr-preview" class="tool-btn small-btn action-highlight">
+              <span class="icon">🔍</span> Preview Matches
+            </button>
+            <button id="btn-fr-execute" class="btn-primary-action small-btn" disabled>
+              Apply Replace (<span id="fr-match-count">0</span> matches)
+            </button>
+          </div>
+        </div>
+
+        <div id="fr-preview-container" class="fr-preview-container hidden">
+          <div class="fr-preview-header">
+            <h4>Diff Preview (<span id="fr-preview-count">0</span> blocks will be updated):</h4>
+          </div>
+          <div class="fr-diff-list" id="fr-diff-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/script.js?v=3.6"></script>
 </body>
 </html>

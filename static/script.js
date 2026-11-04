@@ -328,6 +328,45 @@
     );
   }
 
+  // --- Universal Rich Hover Tooltip ---
+  const appTooltip = document.getElementById('app-tooltip');
+
+  function showAppTooltip(clientX, clientY, html) {
+    if (!appTooltip) return;
+    appTooltip.innerHTML = html;
+    appTooltip.classList.remove('hidden');
+    moveAppTooltip(clientX, clientY);
+  }
+
+  function moveAppTooltip(clientX, clientY) {
+    if (!appTooltip || appTooltip.classList.contains('hidden')) return;
+    const offset = 14;
+    let x = clientX + offset;
+    let y = clientY + offset;
+
+    const tipRect = appTooltip.getBoundingClientRect();
+    const docWidth = window.innerWidth;
+    const docHeight = window.innerHeight;
+
+    if (x + tipRect.width > docWidth - 12) {
+      x = clientX - tipRect.width - offset;
+    }
+    if (y + tipRect.height > docHeight - 12) {
+      y = clientY - tipRect.height - offset;
+    }
+    if (x < 10) x = 10;
+    if (y < 10) y = 10;
+
+    appTooltip.style.left = `${Math.round(x)}px`;
+    appTooltip.style.top = `${Math.round(y)}px`;
+  }
+
+  function hideAppTooltip() {
+    if (appTooltip) {
+      appTooltip.classList.add('hidden');
+    }
+  }
+
   // --- Categories & Metadata ---
   async function loadCategories() {
     try {
@@ -622,6 +661,40 @@
       inputWrap.appendChild(input);
       inputWrap.appendChild(tagsWrap);
 
+      // Tooltip on time badge and category indicator
+      const attachBlockTooltip = (targetEl) => {
+        targetEl.addEventListener('mouseenter', (e) => {
+          const isF = !!(block.entry && block.entry.trim());
+          let catHtml = '';
+          if (isF && cat) {
+            catHtml = `
+              <div class="tooltip-cat-badge">
+                <span class="tooltip-cat-dot" style="background-color: ${cat.color}"></span>
+                <span>${cat.name} (Cat ${block.primary_category_code})</span>
+              </div>
+              <div class="tooltip-entry-body">"${escapeHtml(block.entry)}"</div>
+              ${(block.all_tags || []).length > 0 ? `<div class="tooltip-tags-row">${block.all_tags.map(t => `<span class="tooltip-tag-pill">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+            `;
+          } else {
+            catHtml = `<div style="color: var(--text-muted); font-style: italic; margin-top: 2px;">Unfilled block (Click to log)</div>`;
+          }
+          const html = `
+            <div class="tooltip-meta-row">
+              <span>📅 ${currentDate}</span>
+              <span>⏱️ ${block.time_label}</span>
+            </div>
+            ${catHtml}
+          `;
+          showAppTooltip(e.clientX, e.clientY, html);
+        });
+        targetEl.addEventListener('mousemove', (e) => {
+          moveAppTooltip(e.clientX, e.clientY);
+        });
+        targetEl.addEventListener('mouseleave', hideAppTooltip);
+      };
+      attachBlockTooltip(timeBadge);
+      attachBlockTooltip(catIndicator);
+
       row.appendChild(dragHandle);
       row.appendChild(timeBadge);
       row.appendChild(catIndicator);
@@ -912,6 +985,87 @@
     } catch (err) {
       console.error('Batch apply error:', err);
       setSaveStatus('error', 'Batch Failed');
+    }
+  }
+
+  async function appendBatchSelection() {
+    const text = batchEntryInput.value.trim();
+    if (!text || selectedIndices.size === 0) return;
+
+    setSaveStatus('saving', 'Appending Tag...');
+
+    const sortedIndices = Array.from(selectedIndices).sort((a, b) => a - b);
+    const updates = sortedIndices.map(idx => {
+      const existing = (dayBlocks[idx]?.entry || '').trim();
+      const newEntry = existing ? `${existing} ${text}` : text;
+      return {
+        block_index: idx,
+        entry: newEntry
+      };
+    });
+
+    try {
+      const res = await fetch('/api/blocks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: currentDate, updates })
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      (data.blocks || []).forEach(b => {
+        const idx = b.block_index;
+        dayBlocks[idx] = b;
+        originalValues.set(idx, b.entry);
+
+        const input = document.getElementById(`block-input-${idx}`);
+        if (input) input.value = b.entry;
+
+        const cat = categoryInfo[b.primary_category_code] || MNEMOSYNE_PALETTE[b.primary_category_code] || MNEMOSYNE_PALETTE['-1'];
+        const catEl = document.getElementById(`block-cat-${idx}`);
+        const rowEl = document.getElementById(`block-row-${idx}`);
+        const isFilled = !!(b.entry && b.entry.trim());
+        if (rowEl) {
+          if (isFilled && b.primary_category_code === -1) {
+            rowEl.classList.add('block-row-unmatched');
+          } else {
+            rowEl.classList.remove('block-row-unmatched');
+          }
+        }
+        if (catEl) {
+          if (isFilled && cat) {
+            catEl.classList.remove('empty-indicator');
+            catEl.style.backgroundColor = cat.color;
+            catEl.title = `${cat.name} (Code ${b.primary_category_code})`;
+          } else {
+            catEl.classList.add('empty-indicator');
+            catEl.style.backgroundColor = 'transparent';
+            catEl.title = 'Unfilled block';
+          }
+        }
+
+        const tagsEl = document.getElementById(`block-tags-${idx}`);
+        if (tagsEl) {
+          renderTagChips(tagsEl, b.all_tags || []);
+        }
+
+        if (activePaneId === 'pane-weekly') {
+          updateWeeklyGridCell(currentDate, idx, b);
+        }
+      });
+
+      let filledCount = dayBlocks.filter(b => b.entry && b.entry.trim()).length;
+      timelineSummary.textContent = `${filledCount}/48 Tracked · ${(filledCount * 0.5).toFixed(1)}h logged`;
+
+      setSaveStatus('saved', 'Batch Appended');
+      clearSelection();
+      scheduleHeatmapRefresh();
+      loadTopTags();
+      showToast(`Appended '${text}' to ${updates.length} blocks!`);
+    } catch (err) {
+      console.error('Batch append error:', err);
+      setSaveStatus('error', 'Append Failed');
     }
   }
 
@@ -1334,6 +1488,36 @@
         content.appendChild(input);
         cell.appendChild(content);
 
+        // Tooltip on weekly cell hover
+        cell.addEventListener('mouseenter', (e) => {
+          const isF = !!(block.entry && block.entry.trim());
+          let catHtml = '';
+          if (isF && cat) {
+            catHtml = `
+              <div class="tooltip-cat-badge">
+                <span class="tooltip-cat-dot" style="background-color: ${cat.color}"></span>
+                <span>${cat.name} (Cat ${block.primary_category_code})</span>
+              </div>
+              <div class="tooltip-entry-body">"${escapeHtml(block.entry)}"</div>
+              ${(block.all_tags || []).length > 0 ? `<div class="tooltip-tags-row">${block.all_tags.map(t => `<span class="tooltip-tag-pill">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+            `;
+          } else {
+            catHtml = `<div style="color: var(--text-muted); font-style: italic; margin-top: 2px;">Empty slot (Click to edit)</div>`;
+          }
+          const html = `
+            <div class="tooltip-meta-row">
+              <span>📅 ${day.date} (${day.weekday_short || ''})</span>
+              <span>⏱️ ${block.time_label}</span>
+            </div>
+            ${catHtml}
+          `;
+          showAppTooltip(e.clientX, e.clientY, html);
+        });
+        cell.addEventListener('mousemove', (e) => {
+          moveAppTooltip(e.clientX, e.clientY);
+        });
+        cell.addEventListener('mouseleave', hideAppTooltip);
+
         cell.addEventListener('click', (e) => {
           if (e.target !== input) {
             input.focus();
@@ -1481,12 +1665,109 @@
   // ==========================================================================
   // Pane 2: Scoped Heatmap (With Range Selectors & Category Isolation)
   // ==========================================================================
+  let currentHeatmapMatrix = null;
+  let heatmapMatrixAbort = null;
+
+  async function loadHeatmapMatrix() {
+    try {
+      if (heatmapMatrixAbort) heatmapMatrixAbort.abort();
+      heatmapMatrixAbort = new AbortController();
+      let url = `/api/heatmap/matrix?range=${heatmapRange}&date=${currentDate}`;
+      const res = await fetch(url, { signal: heatmapMatrixAbort.signal });
+      if (res.ok) {
+        currentHeatmapMatrix = await res.json();
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        console.warn('Failed to load heatmap matrix:', err);
+      }
+    }
+  }
+
   function updateHeatmapImage() {
     let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&theme=${encodeURIComponent(currentHeatmapTheme)}&t=${Date.now()}`;
     if (heatmapCategoryFilter !== null) {
       url += `&category=${heatmapCategoryFilter}`;
     }
     heatmapImage.src = url;
+    loadHeatmapMatrix();
+  }
+
+  function initHeatmapHover() {
+    if (!heatmapImage) return;
+
+    heatmapImage.addEventListener('mousemove', (e) => {
+      if (!currentHeatmapMatrix || !currentHeatmapMatrix.dates || currentHeatmapMatrix.dates.length === 0) {
+        hideAppTooltip();
+        return;
+      }
+      const rect = heatmapImage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const mouseXFrac = (e.clientX - rect.left) / rect.width;
+      const mouseYFrac = (e.clientY - rect.top) / rect.height;
+
+      const bbox = currentHeatmapMatrix.bbox || { left: 0.08, right: 0.98, top: 0.05, bottom: 0.95 };
+
+      if (mouseXFrac < bbox.left || mouseXFrac > bbox.right || mouseYFrac < bbox.top || mouseYFrac > bbox.bottom) {
+        hideAppTooltip();
+        return;
+      }
+
+      const colFrac = (mouseXFrac - bbox.left) / (bbox.right - bbox.left);
+      const rowFrac = (mouseYFrac - bbox.top) / (bbox.bottom - bbox.top);
+
+      const colIdx = Math.floor(colFrac * 48);
+      const numDates = currentHeatmapMatrix.dates.length;
+      const rowIdx = Math.floor(rowFrac * numDates);
+
+      if (colIdx < 0 || colIdx >= 48 || rowIdx < 0 || rowIdx >= numDates) {
+        hideAppTooltip();
+        return;
+      }
+
+      const dateObj = currentHeatmapMatrix.dates[rowIdx];
+      const dateStr = dateObj ? dateObj.date : null;
+      const cellData = (dateStr && currentHeatmapMatrix.grid && currentHeatmapMatrix.grid[dateStr])
+        ? currentHeatmapMatrix.grid[dateStr][colIdx]
+        : null;
+
+      const h = Math.floor(colIdx / 2);
+      const m = (colIdx % 2) * 30;
+      const nextH = Math.floor((colIdx + 1) / 2);
+      const nextM = ((colIdx + 1) % 2) * 30;
+      const timeLabel = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} - ${String(nextH).padStart(2, '0')}:${String(nextM).padStart(2, '0')}`;
+
+      let catHtml = '';
+      if (cellData && cellData.code !== -2) {
+        const cat = (currentHeatmapMatrix.category_info && currentHeatmapMatrix.category_info[String(cellData.code)]) || {
+          name: `Category ${cellData.code}`,
+          color: '#808080'
+        };
+        catHtml = `
+          <div class="tooltip-cat-badge">
+            <span class="tooltip-cat-dot" style="background-color: ${cat.color}"></span>
+            <span>${escapeHtml(cat.name)} (Cat ${cellData.code})</span>
+          </div>
+          ${cellData.entry ? `<div class="tooltip-entry-body">"${escapeHtml(cellData.entry)}"</div>` : ''}
+          ${(cellData.tags || []).length > 0 ? `<div class="tooltip-tags-row">${cellData.tags.map(t => `<span class="tooltip-tag-pill">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+        `;
+      } else {
+        catHtml = `<div style="color: var(--text-muted); font-style: italic; margin-top: 2px;">Unfilled block</div>`;
+      }
+
+      const weekdayText = dateObj ? (dateObj.weekday || dateObj.weekday_short || '') : '';
+      const html = `
+        <div class="tooltip-meta-row">
+          <span>📅 ${dateStr} ${weekdayText ? `(${weekdayText})` : ''}</span>
+          <span>⏰ ${timeLabel}</span>
+        </div>
+        ${catHtml}
+      `;
+      showAppTooltip(e.clientX, e.clientY, html);
+    });
+
+    heatmapImage.addEventListener('mouseleave', hideAppTooltip);
   }
 
   function scheduleHeatmapRefresh() {
@@ -1925,6 +2206,10 @@
 
     // Batch Actions
     btnBatchApply.addEventListener('click', applyBatchSelection);
+    const btnBatchAppend = document.getElementById('btn-batch-append');
+    if (btnBatchAppend) {
+      btnBatchAppend.addEventListener('click', appendBatchSelection);
+    }
     btnBatchCancel.addEventListener('click', clearSelection);
     bindAutocompleteToInput(batchEntryInput, null, currentDate);
     batchEntryInput.addEventListener('keydown', (e) => {
@@ -2653,6 +2938,234 @@
   }
 
   // ==========================================================================
+  // Batch Register Course / Category Tags
+  // ==========================================================================
+  function initBatchTagAdd() {
+    const btnOpenTagBatch = document.getElementById('btn-open-tag-batch');
+    const tagBatchPanel = document.getElementById('tag-batch-panel');
+    const btnCloseTagBatch = document.getElementById('btn-close-tag-batch');
+    const btnCancelTagBatch = document.getElementById('btn-cancel-tag-batch');
+    const btnSaveTagBatch = document.getElementById('btn-save-tag-batch');
+    const tagBatchInput = document.getElementById('tag-batch-input');
+    const tagBatchCategory = document.getElementById('tag-batch-category');
+    const tagBatchReclassify = document.getElementById('tag-batch-reclassify');
+
+    if (!btnOpenTagBatch || !tagBatchPanel) return;
+
+    const openPanel = () => {
+      tagBatchPanel.classList.remove('hidden');
+      if (tagBatchInput) {
+        tagBatchInput.value = '';
+        tagBatchInput.focus();
+      }
+      tagBatchPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    const closePanel = () => {
+      tagBatchPanel.classList.add('hidden');
+    };
+
+    btnOpenTagBatch.addEventListener('click', openPanel);
+    if (btnCloseTagBatch) btnCloseTagBatch.addEventListener('click', closePanel);
+    if (btnCancelTagBatch) btnCancelTagBatch.addEventListener('click', closePanel);
+
+    if (btnSaveTagBatch) {
+      btnSaveTagBatch.addEventListener('click', async () => {
+        const rawText = tagBatchInput ? tagBatchInput.value.trim() : '';
+        if (!rawText) {
+          alert('Please enter at least one tag to register.');
+          return;
+        }
+
+        const rawTokens = rawText.split(/[\s,]+/);
+        const tags = Array.from(new Set(
+          rawTokens
+            .map(t => t.trim().replace(/^#/, '').toLowerCase())
+            .filter(t => t.length > 0)
+        ));
+
+        if (tags.length === 0) {
+          alert('No valid tags found in the input.');
+          return;
+        }
+
+        const categoryCode = parseInt(tagBatchCategory ? tagBatchCategory.value : '1', 10);
+        const reclassify = tagBatchReclassify ? tagBatchReclassify.checked : true;
+
+        btnSaveTagBatch.disabled = true;
+        btnSaveTagBatch.textContent = 'Registering...';
+
+        try {
+          const res = await fetch('/api/tags/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tags: tags,
+              category_code: categoryCode,
+              reclassify: reclassify
+            })
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || `Server error ${res.status}`);
+          }
+
+          const result = await res.json();
+          closePanel();
+          showToast(`Registered ${result.tags_added.length} tags in Cat ${categoryCode}! (${result.rows_updated || 0} blocks updated)`);
+
+          await loadTagDirectory();
+          await loadQuickTags();
+          if (currentDate) await loadBlocksForDate(currentDate);
+          updateHeatmapImage();
+        } catch (err) {
+          console.error('Batch tag error:', err);
+          alert(`Failed to batch register tags: ${err.message}`);
+        } finally {
+          btnSaveTagBatch.disabled = false;
+          btnSaveTagBatch.textContent = 'Batch Register Tags';
+        }
+      });
+    }
+  }
+
+  // ==========================================================================
+  // Find & Replace Historical Entries & Tags Modal
+  // ==========================================================================
+  function initFindReplace() {
+    const btnOpenFindReplace = document.getElementById('btn-open-find-replace');
+    const findReplaceModal = document.getElementById('find-replace-modal');
+    const btnCloseFindReplace = document.getElementById('btn-close-find-replace');
+    const frFindInput = document.getElementById('fr-find-input');
+    const frReplaceInput = document.getElementById('fr-replace-input');
+    const frWholeWord = document.getElementById('fr-whole-word');
+    const frCaseSensitive = document.getElementById('fr-case-sensitive');
+    const btnFrPreview = document.getElementById('btn-fr-preview');
+    const btnFrExecute = document.getElementById('btn-fr-execute');
+    const frMatchCount = document.getElementById('fr-match-count');
+    const frPreviewContainer = document.getElementById('fr-preview-container');
+    const frPreviewCount = document.getElementById('fr-preview-count');
+    const frDiffList = document.getElementById('fr-diff-list');
+
+    if (!btnOpenFindReplace || !findReplaceModal) return;
+
+    const openModal = () => {
+      findReplaceModal.classList.remove('hidden');
+      if (frFindInput) frFindInput.focus();
+    };
+
+    const closeModal = () => {
+      findReplaceModal.classList.add('hidden');
+      if (frPreviewContainer) frPreviewContainer.classList.add('hidden');
+      if (btnFrExecute) {
+        btnFrExecute.disabled = true;
+        if (frMatchCount) frMatchCount.textContent = '0';
+      }
+    };
+
+    btnOpenFindReplace.addEventListener('click', openModal);
+    if (btnCloseFindReplace) btnCloseFindReplace.addEventListener('click', closeModal);
+    findReplaceModal.addEventListener('click', (e) => {
+      if (e.target === findReplaceModal) closeModal();
+    });
+
+    const runFindReplace = async (dryRun) => {
+      const findText = frFindInput ? frFindInput.value.trim() : '';
+      const replaceText = frReplaceInput ? frReplaceInput.value.trim() : '';
+      if (!findText) {
+        alert('Please enter a tag or text to find.');
+        return;
+      }
+
+      const wholeWord = frWholeWord ? frWholeWord.checked : true;
+      const caseSensitive = frCaseSensitive ? frCaseSensitive.checked : false;
+
+      const actionBtn = dryRun ? btnFrPreview : btnFrExecute;
+      const origText = actionBtn ? actionBtn.textContent : '';
+      if (actionBtn) {
+        actionBtn.disabled = true;
+        actionBtn.textContent = dryRun ? 'Scanning...' : 'Replacing...';
+      }
+
+      try {
+        const res = await fetch('/api/tools/find-replace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            find_text: findText,
+            replace_text: replaceText,
+            whole_word_only: wholeWord,
+            case_sensitive: caseSensitive,
+            dry_run: dryRun
+          })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Server error ${res.status}`);
+        }
+
+        const data = await res.json();
+
+        if (dryRun) {
+          if (frMatchCount) frMatchCount.textContent = String(data.count);
+          if (frPreviewCount) frPreviewCount.textContent = String(data.count);
+          if (btnFrExecute) btnFrExecute.disabled = (data.count === 0);
+
+          if (frPreviewContainer) frPreviewContainer.classList.remove('hidden');
+          if (frDiffList) {
+            frDiffList.innerHTML = '';
+            if (data.count === 0) {
+              frDiffList.innerHTML = '<div style="color: var(--text-muted); font-style: italic; padding: 8px;">No matching blocks found across log history.</div>';
+            } else {
+              data.affected_rows.forEach(item => {
+                const diffItem = document.createElement('div');
+                diffItem.className = 'fr-diff-item';
+                diffItem.innerHTML = `
+                  <div class="fr-diff-meta">
+                    <span>${item.date}</span>
+                    <span>Block ${item.block_index} (${item.time_label})</span>
+                  </div>
+                  <div class="fr-diff-row">
+                    <span class="fr-diff-old">"${escapeHtml(item.old_entry)}"</span>
+                    <span class="fr-diff-arrow">→</span>
+                    <span class="fr-diff-new">"${escapeHtml(item.new_entry)}"</span>
+                  </div>
+                `;
+                frDiffList.appendChild(diffItem);
+              });
+            }
+          }
+        } else {
+          closeModal();
+          showToast(`Successfully updated ${data.count} blocks across logs!`);
+
+          if (currentDate) await loadBlocksForDate(currentDate);
+          if (activePaneId === 'pane-weekly' && weeklyTargetDate) await loadWeeklyGrid(weeklyTargetDate);
+          updateHeatmapImage();
+          await loadQuickTags();
+        }
+      } catch (err) {
+        console.error('Find/replace error:', err);
+        alert(`Find & Replace failed: ${err.message}`);
+      } finally {
+        if (actionBtn) {
+          actionBtn.disabled = false;
+          actionBtn.textContent = origText;
+        }
+      }
+    };
+
+    if (btnFrPreview) {
+      btnFrPreview.addEventListener('click', () => runFindReplace(true));
+    }
+    if (btnFrExecute) {
+      btnFrExecute.addEventListener('click', () => runFindReplace(false));
+    }
+  }
+
+  // ==========================================================================
   // Interactive Guided Tutorial System
   // ==========================================================================
   function initTutorial() {
@@ -2844,6 +3357,9 @@
     initEvents();
     initWallpaper();
     initTagDirectory();
+    initBatchTagAdd();
+    initFindReplace();
+    initHeatmapHover();
     initTutorial();
     initWorkspaceTabs();
     await loadCategories();
