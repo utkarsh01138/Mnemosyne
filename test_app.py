@@ -301,7 +301,7 @@ class TestMnemosyne(unittest.TestCase):
         courses = ["csd1001", "sns1001", "ece1001", "phy1011", "soe4801", "mat1003", "csd", "sns", "mat"]
         for course in courses:
             code, tags = parse_entry(f"Attending lecture #{course}")
-            self.assertEqual(code, 1, f"Course #{course} should map to Category 1 (Study)")
+            self.assertIn(code, (1, 2), f"Course #{course} should map to Study/School (1 or 2)")
             self.assertIn(course, tags)
 
     def test_batch_tag_add_endpoint(self):

@@ -1606,9 +1606,9 @@ body {
    Smart Autocomplete Floating Dropdown Menu
    ========================================================================== */
 .autocomplete-dropdown {
-  position: absolute;
-  z-index: 1000;
-  background: #1f2335;
+  position: fixed;
+  z-index: 100000;
+  background: rgba(26, 27, 38, 0.96);
   border: 1px solid var(--accent-blue);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7), 0 0 12px rgba(122, 162, 247, 0.3);
   border-radius: 8px;
@@ -1619,7 +1619,8 @@ body {
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 4px 0;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .autocomplete-dropdown.hidden {
@@ -2696,9 +2697,15 @@ body.has-custom-wallpaper .lastweek-comparison-wrapper {
   }
 }
 
-/* Responsive Desktop Header Optimization (Prevents Git pill clipping) */
-@media (min-width: 769px) and (max-width: 1380px) {
+/* Responsive Desktop Header Optimization (Prevents Save & Git pill clipping) */
+@media (min-width: 769px) and (max-width: 1550px) {
+  .header-brand .subtitle {
+    display: none;
+  }
   .header-actions .tool-btn .btn-label {
+    display: none;
+  }
+  .date-navigator .nav-label {
     display: none;
   }
   .header-actions .tool-btn {
@@ -2710,6 +2717,50 @@ body.has-custom-wallpaper .lastweek-comparison-wrapper {
   .date-navigator {
     gap: 4px;
   }
+}
+
+/* Search & Replace Modal Tabs */
+.search-modal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.search-tab-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.search-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.search-tab-btn.active {
+  background: rgba(122, 162, 247, 0.15);
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+.search-panel-view {
+  display: block;
+}
+
+.search-panel-view.hidden {
+  display: none !important;
 }
 
 /* Universal Rich Floating Tooltip */

@@ -180,6 +180,7 @@
   let acItems = [];
   let selectedAcIndex = -1;
   let acDebounceTimer = null;
+  let activeInputOptions = {};
 
   // Background Timers
   let heatmapRefreshTimer = null;
@@ -630,11 +631,9 @@
       catIndicator.id = `block-cat-${idx}`;
       if (isFilled && cat) {
         catIndicator.style.backgroundColor = cat.color;
-        catIndicator.title = `${cat.name} (Code ${block.primary_category_code})`;
       } else {
         catIndicator.classList.add('empty-indicator');
         catIndicator.style.backgroundColor = 'transparent';
-        catIndicator.title = 'Unfilled block';
       }
 
       // Input wrap
@@ -836,11 +835,9 @@
           if (isFilled && cat) {
             catEl.classList.remove('empty-indicator');
             catEl.style.backgroundColor = cat.color;
-            catEl.title = `${cat.name} (Code ${updated.primary_category_code})`;
           } else {
             catEl.classList.add('empty-indicator');
             catEl.style.backgroundColor = 'transparent';
-            catEl.title = 'Unfilled block';
           }
         }
 
@@ -958,11 +955,9 @@
           if (isFilled && cat) {
             catEl.classList.remove('empty-indicator');
             catEl.style.backgroundColor = cat.color;
-            catEl.title = `${cat.name} (Code ${b.primary_category_code})`;
           } else {
             catEl.classList.add('empty-indicator');
             catEl.style.backgroundColor = 'transparent';
-            catEl.title = 'Unfilled block';
           }
         }
 
@@ -1037,11 +1032,9 @@
           if (isFilled && cat) {
             catEl.classList.remove('empty-indicator');
             catEl.style.backgroundColor = cat.color;
-            catEl.title = `${cat.name} (Code ${b.primary_category_code})`;
           } else {
             catEl.classList.add('empty-indicator');
             catEl.style.backgroundColor = 'transparent';
-            catEl.title = 'Unfilled block';
           }
         }
 
@@ -1070,11 +1063,14 @@
   }
 
   // --- Smart Autocomplete System ---
-  function bindAutocompleteToInput(inputEl, blockIdx, targetDate) {
+  function bindAutocompleteToInput(inputEl, blockIdx = null, targetDate = null, options = {}) {
+    if (!inputEl) return;
+
     inputEl.addEventListener('input', () => {
       activeInputEl = inputEl;
       activeInputIndex = blockIdx;
       activeInputDate = targetDate;
+      activeInputOptions = options || {};
       triggerAutocomplete();
     });
 
@@ -1114,6 +1110,7 @@
       activeInputEl = inputEl;
       activeInputIndex = blockIdx;
       activeInputDate = targetDate;
+      activeInputOptions = options || {};
       // Immediately open smart suggestions when clicking or focusing any cell
       triggerAutocomplete(0);
     });
@@ -1122,6 +1119,7 @@
       activeInputEl = inputEl;
       activeInputIndex = blockIdx;
       activeInputDate = targetDate;
+      activeInputOptions = options || {};
       triggerAutocomplete(0);
     });
   }
@@ -1146,7 +1144,14 @@
       }
 
       try {
-        const url = `/api/suggestions?date=${encodeURIComponent(activeInputDate || currentDate)}&block_index=${activeInputIndex !== null ? activeInputIndex : ''}&q=${encodeURIComponent(query)}`;
+        let url = `/api/suggestions?date=${encodeURIComponent(activeInputDate || currentDate)}`;
+        if (activeInputIndex !== null && activeInputIndex !== undefined) {
+          url += `&block_index=${activeInputIndex}`;
+        }
+        if (query) {
+          url += `&q=${encodeURIComponent(query)}`;
+        }
+
         const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();
@@ -1224,17 +1229,20 @@
       });
     }
 
-    // Position dropdown under active input (or flip above if near screen bottom)
+    // Position dropdown fixed relative to viewport
     const rect = activeInputEl.getBoundingClientRect();
     const dropdownHeight = 220;
+    const pad = 6;
+    let top = 0;
     if (rect.bottom + dropdownHeight > window.innerHeight) {
-      autocompleteDropdown.style.left = `${rect.left + window.scrollX}px`;
-      autocompleteDropdown.style.top = `${rect.top + window.scrollY - dropdownHeight - 6}px`;
+      top = Math.max(10, rect.top - dropdownHeight - pad);
     } else {
-      autocompleteDropdown.style.left = `${rect.left + window.scrollX}px`;
-      autocompleteDropdown.style.top = `${rect.bottom + window.scrollY + 4}px`;
+      top = rect.bottom + pad;
     }
-    autocompleteDropdown.style.minWidth = `${Math.max(260, rect.width)}px`;
+    const left = Math.max(10, Math.min(rect.left, window.innerWidth - 300));
+    autocompleteDropdown.style.left = `${Math.round(left)}px`;
+    autocompleteDropdown.style.top = `${Math.round(top)}px`;
+    autocompleteDropdown.style.minWidth = `${Math.max(260, Math.min(rect.width, 420))}px`;
     autocompleteDropdown.classList.remove('hidden');
 
     selectedAcIndex = -1;
@@ -1293,18 +1301,25 @@
   function selectAutocompleteItem(item) {
     if (!activeInputEl) return;
 
-    if (item._type === 'full_entry') {
+    const isTagOnlyInput = !!(activeInputOptions && activeInputOptions.tagOnly);
+
+    if (item._type === 'full_entry' && !isTagOnlyInput) {
       activeInputEl.value = item.entry;
     } else {
-      const cur = activeInputEl.value;
-      const cursor = activeInputEl.selectionStart || cur.length;
-      const textBefore = cur.slice(0, cursor);
-      const textAfter = cur.slice(cursor);
-      const replaced = textBefore.replace(/(?:#)?[a-zA-Z0-9_&]*$/, `#${item.tag} `);
-      activeInputEl.value = replaced + textAfter;
-      activeInputEl.focus();
-      activeInputEl.setSelectionRange(replaced.length, replaced.length);
+      if (isTagOnlyInput) {
+        activeInputEl.value = item.tag;
+      } else {
+        const cur = activeInputEl.value;
+        const cursor = activeInputEl.selectionStart || cur.length;
+        const textBefore = cur.slice(0, cursor);
+        const textAfter = cur.slice(cursor);
+        const replaced = textBefore.replace(/(?:#)?[a-zA-Z0-9_&]*$/, `#${item.tag} `);
+        activeInputEl.value = replaced + textAfter;
+        activeInputEl.setSelectionRange(replaced.length, replaced.length);
+      }
     }
+    activeInputEl.focus();
+    activeInputEl.dispatchEvent(new Event('input', { bubbles: true }));
 
     hideAutocomplete();
   }
@@ -1468,7 +1483,6 @@
         input.className = 'weekly-input';
         input.value = block.entry || '';
         input.placeholder = '—';
-        input.title = `${day.weekday} ${block.time_label}: ${block.entry || 'Empty'}`;
 
         // Bind autocomplete to weekly cell inputs as well!
         bindAutocompleteToInput(input, blockIdx, day.date);
@@ -3031,12 +3045,15 @@
   }
 
   // ==========================================================================
-  // Find & Replace Historical Entries & Tags Modal
+  // Find & Replace Integration (Inside Search & Analytics Modal)
   // ==========================================================================
   function initFindReplace() {
-    const btnOpenFindReplace = document.getElementById('btn-open-find-replace');
-    const findReplaceModal = document.getElementById('find-replace-modal');
-    const btnCloseFindReplace = document.getElementById('btn-close-find-replace');
+    const searchTabFilter = document.getElementById('search-tab-filter');
+    const searchTabFindReplace = document.getElementById('search-tab-findreplace');
+    const searchPanelFilter = document.getElementById('search-panel-filter');
+    const searchPanelFindReplace = document.getElementById('search-panel-findreplace');
+    const searchModalDesc = document.getElementById('search-modal-desc');
+
     const frFindInput = document.getElementById('fr-find-input');
     const frReplaceInput = document.getElementById('fr-replace-input');
     const frWholeWord = document.getElementById('fr-whole-word');
@@ -3048,27 +3065,40 @@
     const frPreviewCount = document.getElementById('fr-preview-count');
     const frDiffList = document.getElementById('fr-diff-list');
 
-    if (!btnOpenFindReplace || !findReplaceModal) return;
+    // Bind autocomplete to Search tag input & Find-Replace inputs!
+    if (filterTag) {
+      bindAutocompleteToInput(filterTag, null, currentDate, { tagOnly: true });
+    }
+    if (frFindInput) {
+      bindAutocompleteToInput(frFindInput, null, currentDate);
+    }
+    if (frReplaceInput) {
+      bindAutocompleteToInput(frReplaceInput, null, currentDate);
+    }
 
-    const openModal = () => {
-      findReplaceModal.classList.remove('hidden');
-      if (frFindInput) frFindInput.focus();
-    };
-
-    const closeModal = () => {
-      findReplaceModal.classList.add('hidden');
-      if (frPreviewContainer) frPreviewContainer.classList.add('hidden');
-      if (btnFrExecute) {
-        btnFrExecute.disabled = true;
-        if (frMatchCount) frMatchCount.textContent = '0';
+    const switchSearchTab = (tab) => {
+      if (tab === 'findreplace') {
+        searchTabFilter?.classList.remove('active');
+        searchTabFindReplace?.classList.add('active');
+        searchPanelFilter?.classList.add('hidden');
+        searchPanelFindReplace?.classList.remove('hidden');
+        if (searchModalDesc) searchModalDesc.textContent = 'Safely rename tags or replace text across your entire log history';
+        if (frFindInput) frFindInput.focus();
+      } else {
+        searchTabFilter?.classList.add('active');
+        searchTabFindReplace?.classList.remove('active');
+        searchPanelFilter?.classList.remove('hidden');
+        searchPanelFindReplace?.classList.add('hidden');
+        if (searchModalDesc) searchModalDesc.textContent = 'Filter longitudinal records by tag, category, or date range';
       }
     };
 
-    btnOpenFindReplace.addEventListener('click', openModal);
-    if (btnCloseFindReplace) btnCloseFindReplace.addEventListener('click', closeModal);
-    findReplaceModal.addEventListener('click', (e) => {
-      if (e.target === findReplaceModal) closeModal();
-    });
+    if (searchTabFilter) {
+      searchTabFilter.addEventListener('click', () => switchSearchTab('filter'));
+    }
+    if (searchTabFindReplace) {
+      searchTabFindReplace.addEventListener('click', () => switchSearchTab('findreplace'));
+    }
 
     const runFindReplace = async (dryRun) => {
       const findText = frFindInput ? frFindInput.value.trim() : '';
@@ -3138,7 +3168,7 @@
             }
           }
         } else {
-          closeModal();
+          analyticsModal?.classList.add('hidden');
           showToast(`Successfully updated ${data.count} blocks across logs!`);
 
           if (currentDate) await loadBlocksForDate(currentDate);

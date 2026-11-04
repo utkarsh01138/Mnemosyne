@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3.6">
+  <link rel="stylesheet" href="/static/style.css?v=3.7">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -33,7 +33,7 @@
     <!-- Date Navigation -->
     <div class="date-navigator">
       <button id="btn-prev-day" class="nav-btn" title="Previous Day">
-        <span class="icon">◀</span> Yesterday
+        <span class="icon">◀</span><span class="nav-label"> Yesterday</span>
       </button>
       <div class="date-picker-wrap">
         <input type="date" id="date-input" aria-label="Selected Date">
@@ -46,7 +46,7 @@
         <span class="icon">⏱️</span> Now
       </button>
       <button id="btn-next-day" class="nav-btn" title="Next Day">
-        Next Day <span class="icon">▶</span>
+        <span class="nav-label">Next Day </span><span class="icon">▶</span>
       </button>
     </div>
 
@@ -68,22 +68,6 @@
           <option value="black-ocean">Black Ocean</option>
           <option value="github-dark">GitHub Dark Default</option>
           <option value="catppuccin">Catppuccin Mocha</option>
-        </select>
-      </div>
-
-      <!-- Dedicated Heatmap Palette Selector (ONLY visible when Heatmap tab is active) -->
-      <div id="heatmap-theme-header-wrap" class="theme-picker-wrap heatmap-picker-wrap hidden" title="Switch Heatmap Color Palette">
-        <span class="theme-icon" aria-hidden="true">🗺️</span>
-        <select id="heatmap-theme-select" class="theme-select" aria-label="Select Heatmap Palette">
-          <option value="tokyo-night">Heatmap: Tokyo Midnight</option>
-          <option value="catppuccin">Heatmap: Catppuccin Pastel</option>
-          <option value="nordic-frost">Heatmap: Nordic Frost</option>
-          <option value="cyberpunk">Heatmap: Cyberpunk Neon</option>
-          <option value="warm-earth">Heatmap: Warm Earth</option>
-          <option value="monochrome">Heatmap: Monochrome Slate</option>
-          <option value="abyss-ocean">Heatmap: Abyss Ocean</option>
-          <option value="ayu-dark">Heatmap: Ayu Dark</option>
-          <option value="github-dark">Heatmap: GitHub Dark</option>
         </select>
       </div>
 
@@ -365,66 +349,121 @@
     </section>
   </main>
 
-  <!-- Analytics / Search Modal Drawer -->
+  <!-- Analytics / Search & Replace Modal Drawer -->
   <div id="analytics-modal" class="modal-backdrop hidden">
-    <div class="modal-card">
+    <div class="modal-card search-modal-card">
       <div class="modal-header">
         <div class="modal-title">
-          <h3>Query & Analytics Engine</h3>
-          <p>Filter longitudinal records by tag, category, or date range</p>
+          <div class="search-modal-tabs">
+            <button id="search-tab-filter" class="search-tab-btn active" type="button">
+              <span class="icon">🔍</span> Query & Analytics
+            </button>
+            <button id="search-tab-findreplace" class="search-tab-btn" type="button">
+              <span class="icon">🔄</span> Find & Replace
+            </button>
+          </div>
+          <p id="search-modal-desc">Filter longitudinal records by tag, category, or date range</p>
         </div>
         <button id="btn-close-analytics" class="modal-close-btn">&times;</button>
       </div>
 
       <div class="modal-body">
-        <form id="analytics-form" class="analytics-filters">
-          <div class="filter-group">
-            <label for="filter-tag">Tag</label>
-            <input type="text" id="filter-tag" placeholder="e.g. cs, math, odyssey">
-          </div>
-          <div class="filter-group">
-            <label for="filter-category">Category</label>
-            <select id="filter-category">
-              <option value="">All Categories</option>
-            </select>
-          </div>
-          <div class="filter-group">
-            <label for="filter-start-date">From</label>
-            <input type="date" id="filter-start-date">
-          </div>
-          <div class="filter-group">
-            <label for="filter-end-date">To</label>
-            <input type="date" id="filter-end-date">
-          </div>
-          <div class="filter-group full-width">
-            <label for="filter-query">Text Search</label>
-            <input type="text" id="filter-query" placeholder="Search keywords in entry text...">
-          </div>
-          <div class="filter-actions full-width">
-            <button type="submit" class="batch-btn apply-btn">Run Search</button>
-            <button type="button" id="btn-reset-analytics" class="batch-btn cancel-btn">Reset</button>
-          </div>
-        </form>
+        <!-- View 1: Search & Filter Panel -->
+        <div id="search-panel-filter" class="search-panel-view">
+          <form id="analytics-form" class="analytics-filters">
+            <div class="filter-group">
+              <label for="filter-tag">Tag</label>
+              <input type="text" id="filter-tag" placeholder="e.g. csd1001, math, gym" autocomplete="off">
+            </div>
+            <div class="filter-group">
+              <label for="filter-category">Category</label>
+              <select id="filter-category">
+                <option value="">All Categories</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="filter-start-date">From</label>
+              <input type="date" id="filter-start-date">
+            </div>
+            <div class="filter-group">
+              <label for="filter-end-date">To</label>
+              <input type="date" id="filter-end-date">
+            </div>
+            <div class="filter-group full-width">
+              <label for="filter-query">Text Search</label>
+              <input type="text" id="filter-query" placeholder="Search keywords in entry text...">
+            </div>
+            <div class="filter-actions full-width">
+              <button type="submit" class="batch-btn apply-btn">Run Search</button>
+              <button type="button" id="btn-reset-analytics" class="batch-btn cancel-btn">Reset</button>
+            </div>
+          </form>
 
-        <!-- Analytics Stats Cards -->
-        <div class="analytics-stats">
-          <div class="stat-card">
-            <span class="stat-value" id="stat-search-hours">0.0</span>
-            <span class="stat-label">Total Hours</span>
+          <!-- Analytics Stats Cards -->
+          <div class="analytics-stats">
+            <div class="stat-card">
+              <span class="stat-value" id="stat-search-hours">0.0</span>
+              <span class="stat-label">Total Hours</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value" id="stat-search-blocks">0</span>
+              <span class="stat-label">Matching Blocks</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value" id="stat-search-days">0</span>
+              <span class="stat-label">Active Days</span>
+            </div>
           </div>
-          <div class="stat-card">
-            <span class="stat-value" id="stat-search-blocks">0</span>
-            <span class="stat-label">Matching Blocks</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-value" id="stat-search-days">0</span>
-            <span class="stat-label">Active Days</span>
+
+          <!-- Analytics Results List -->
+          <div class="analytics-results" id="analytics-results">
+            <div class="empty-results-msg">Run a search to see matched historical entries</div>
           </div>
         </div>
 
-        <!-- Analytics Results List -->
-        <div class="analytics-results" id="analytics-results">
-          <div class="empty-results-msg">Run a search to see matched historical entries</div>
+        <!-- View 2: Find & Replace Panel -->
+        <div id="search-panel-findreplace" class="search-panel-view hidden">
+          <div class="find-replace-form">
+            <div class="form-row-grid">
+              <div class="form-group">
+                <label for="fr-find-input">Find Tag / Text:</label>
+                <input type="text" id="fr-find-input" placeholder="e.g. #cs or math" autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label for="fr-replace-input">Replace With:</label>
+                <input type="text" id="fr-replace-input" placeholder="e.g. #csd1001 or study" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="fr-options-row">
+              <label class="fr-option">
+                <input type="checkbox" id="fr-whole-word" checked>
+                <span>Whole tag / word only (prevents #cs replacing inside #csd1001)</span>
+              </label>
+              <label class="fr-option">
+                <input type="checkbox" id="fr-case-sensitive">
+                <span>Match case</span>
+              </label>
+            </div>
+
+            <div class="fr-actions">
+              <button id="btn-fr-preview" class="tool-btn small-btn action-highlight" type="button">
+                <span class="icon">🔍</span> Preview Matches
+              </button>
+              <button id="btn-fr-execute" class="btn-primary-action small-btn" type="button" disabled>
+                Apply Replace (<span id="fr-match-count">0</span> matches)
+              </button>
+            </div>
+          </div>
+
+          <div id="fr-preview-container" class="fr-preview-container hidden">
+            <div class="fr-preview-header">
+              <h4>Diff Preview (<span id="fr-preview-count">0</span> blocks will be updated):</h4>
+            </div>
+            <div class="fr-diff-list" id="fr-diff-list">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -603,7 +642,6 @@
           <button id="btn-clear-tag-search" class="clear-search-btn hidden">&times;</button>
           <button id="btn-open-tag-editor" class="tool-btn add-tag-btn" title="Add a custom tag or reassign an existing tag">✏️ + Edit Tag</button>
           <button id="btn-open-tag-batch" class="tool-btn add-tag-btn" title="Add multiple course tags at once">⚡ + Batch Add</button>
-          <button id="btn-open-find-replace" class="tool-btn add-tag-btn action-highlight" title="Find & Replace historical tags or text across logs">🔄 Find & Replace</button>
         </div>
 
         <!-- Inline Tag Editor Panel -->
@@ -700,63 +738,6 @@
     </div>
   </div>
 
-  <!-- Find & Replace Historical Entries Modal -->
-  <div id="find-replace-modal" class="modal-backdrop hidden">
-    <div class="modal-card find-replace-card">
-      <div class="modal-header">
-        <div class="modal-title">
-          <h3>🔄 Historical Find & Replace</h3>
-          <p>Safely rename tags or replace text across your entire log history</p>
-        </div>
-        <button id="btn-close-find-replace" class="modal-close-btn">&times;</button>
-      </div>
-
-      <div class="modal-body">
-        <div class="find-replace-form">
-          <div class="form-row-grid">
-            <div class="form-group">
-              <label for="fr-find-input">Find Tag / Text:</label>
-              <input type="text" id="fr-find-input" placeholder="e.g. #cs or math" autocomplete="off">
-            </div>
-            <div class="form-group">
-              <label for="fr-replace-input">Replace With:</label>
-              <input type="text" id="fr-replace-input" placeholder="e.g. #csd1001 or study" autocomplete="off">
-            </div>
-          </div>
-
-          <div class="fr-options-row">
-            <label class="fr-option">
-              <input type="checkbox" id="fr-whole-word" checked>
-              <span>Whole tag / word only (prevents #cs replacing inside #csd1001)</span>
-            </label>
-            <label class="fr-option">
-              <input type="checkbox" id="fr-case-sensitive">
-              <span>Match case</span>
-            </label>
-          </div>
-
-          <div class="fr-actions">
-            <button id="btn-fr-preview" class="tool-btn small-btn action-highlight">
-              <span class="icon">🔍</span> Preview Matches
-            </button>
-            <button id="btn-fr-execute" class="btn-primary-action small-btn" disabled>
-              Apply Replace (<span id="fr-match-count">0</span> matches)
-            </button>
-          </div>
-        </div>
-
-        <div id="fr-preview-container" class="fr-preview-container hidden">
-          <div class="fr-preview-header">
-            <h4>Diff Preview (<span id="fr-preview-count">0</span> blocks will be updated):</h4>
-          </div>
-          <div class="fr-diff-list" id="fr-diff-list">
-            <!-- Populated dynamically -->
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script src="/static/script.js?v=3.6"></script>
+  <script src="/static/script.js?v=3.7"></script>
 </body>
 </html>

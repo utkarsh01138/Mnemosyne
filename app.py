@@ -1627,10 +1627,18 @@ def get_last_week(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
 @app.get("/api/suggestions")
 def get_suggestions(
     date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    block_index: Optional[int] = Query(None, ge=0, le=47),
+    block_index: Optional[str] = Query(None),
     q: Optional[str] = Query(None)
 ):
-    return data_engine.get_suggestions(date_str=date, block_index=block_index, q=q)
+    idx = None
+    if block_index is not None and str(block_index).strip() != "":
+        try:
+            val = int(block_index)
+            if 0 <= val <= 47:
+                idx = val
+        except ValueError:
+            idx = None
+    return data_engine.get_suggestions(date_str=date, block_index=idx, q=q)
 
 @app.get("/api/stats")
 def get_stats(
