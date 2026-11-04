@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3.7">
+  <link rel="stylesheet" href="/static/style.css?v=4.2">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -25,7 +25,7 @@
     <div class="header-brand">
       <div class="brand-logo">M</div>
       <div class="brand-text">
-        <h1>Mnemosyne <span class="version-tag">v2</span></h1>
+        <h1>Mnemosyne <button id="btn-open-about" class="version-tag-btn" title="About Mnemosyne & Release Lore: v2.3 Polyhymnia">v2.3 Polyhymnia</button></h1>
         <p class="subtitle">Longitudinal Behavior Memory Engine</p>
       </div>
     </div>
@@ -157,6 +157,9 @@
           <span class="blocks-summary" id="timeline-summary">48 Blocks · 24.0 Hours</span>
         </div>
         <div class="timeline-actions">
+          <button id="btn-open-timetable-timeline" class="tool-btn small-btn" title="Configure Recurring University Timetable">
+            <span class="icon">🗓️</span> Timetable
+          </button>
           <button id="btn-quick-fill-lastweek" class="tool-btn small-btn" title="Copy full day's activities from same weekday last week">
             <span class="icon">⚡</span> Fill Last Week
           </button>
@@ -222,6 +225,9 @@
           </div>
           <div class="subbar-tools">
             <span class="pane-hint">Click any cell to edit or jump timeline</span>
+            <button id="btn-open-timetable-weekly" class="tool-btn small-btn" title="Configure Recurring University Timetable Templates">
+              <span class="icon">🗓️</span> Timetable
+            </button>
             <button id="btn-refresh-week" class="tool-btn small-btn" title="Reload Weekly Grid">
               <span class="icon">↻</span>
             </button>
@@ -339,15 +345,27 @@
         <div class="stats-dashboard-content">
           <!-- Quick Metric Cards -->
           <div class="metric-cards-row">
-            <div class="metric-card">
+            <div class="metric-card" id="card-stat-total" data-tooltip="Total non-empty 30-minute blocks logged during this period (out of 24h per day).">
               <span class="metric-value" id="stat-total-tracked">0.0h</span>
-              <span class="metric-label">Logged Time</span>
+              <span class="metric-label">Logged Time ⓘ</span>
             </div>
-            <div class="metric-card">
+            <div class="metric-card" id="card-stat-rate" data-tooltip="Overall tracking completeness percentage across all 48 half-hour daily blocks.">
               <span class="metric-value" id="stat-tracking-rate">0%</span>
-              <span class="metric-label">Tracking Rate</span>
+              <span class="metric-label">Coverage Rate ⓘ</span>
             </div>
-            <div class="metric-card">
+            <div class="metric-card" id="card-stat-deep-ratio" data-tooltip="Ratio of High-Cognition Work (Study + School + Projects) to Low-Cognition / Leisure (R&R + Social + Chores). Ratios > 1.0x indicate focus dominance.">
+              <span class="metric-value" id="stat-deep-ratio">-</span>
+              <span class="metric-label">Deep Work Ratio ⓘ</span>
+            </div>
+            <div class="metric-card" id="card-stat-focus-density" data-tooltip="Percentage of your total waking hours dedicated to Study, School, and Projects.">
+              <span class="metric-value" id="stat-focus-density">-</span>
+              <span class="metric-label">Focus Density ⓘ</span>
+            </div>
+            <div class="metric-card" id="card-stat-sri" data-tooltip="Sleep Regularity Index: The probability of being in the same state (asleep vs awake) at any two time points 24 hours apart. 100% is locked circadian consistency; >80% is high stability.">
+              <span class="metric-value" id="stat-sri-score">-</span>
+              <span class="metric-label">Sleep Regularity (SRI) ⓘ</span>
+            </div>
+            <div class="metric-card" id="card-stat-top-cat">
               <span class="metric-value" id="stat-top-cat">—</span>
               <span class="metric-label">Top Category</span>
             </div>
@@ -384,24 +402,24 @@
           <div class="stats-section" id="chronobiology-section">
             <div class="section-title-row">
               <h3 class="section-title">🌙 Chronobiology & Circadian Rhythm</h3>
-              <span id="chronotype-badge" class="chronotype-pill">Analyzing...</span>
+              <span id="chronotype-badge" class="chronotype-pill" data-tooltip="Circadian Chronotype: Derived from Munich ChronoType guidelines using sleep-corrected midpoints on free days. Night Owls experience peak alertness in the late afternoon/evening.">Analyzing...</span>
             </div>
             <div class="chrono-metrics-grid" id="chrono-metrics-grid">
-              <div class="chrono-metric-card">
+              <div class="chrono-metric-card" id="card-chrono-sleep" data-tooltip="Average Nightly Sleep: Your mean sleep duration over the past 30 days. Consistent 7–9 hours provides essential cellular repair and memory consolidation.">
                 <span class="chrono-val" id="chrono-sleep-avg">-</span>
-                <span class="chrono-lbl">Avg Sleep</span>
+                <span class="chrono-lbl">Avg Sleep ⓘ</span>
               </div>
-              <div class="chrono-metric-card">
+              <div class="chrono-metric-card" id="card-chrono-midpoint" data-tooltip="Weekday Sleep Midpoint: The mathematical center of your sleep cycle on weekdays (e.g. sleep 02:00 → wake 10:00 = 06:00 midpoint). Calculated via circular trigonometry across midnight.">
                 <span class="chrono-val" id="chrono-midpoint-weekday">-</span>
-                <span class="chrono-lbl">Weekday Midpoint</span>
+                <span class="chrono-lbl">Weekday Midpoint ⓘ</span>
               </div>
-              <div class="chrono-metric-card">
+              <div class="chrono-metric-card" id="card-chrono-jetlag" data-tooltip="Social Jetlag (±X min): The difference between your weekend and weekday sleep midpoints. Discrepancies under 60 min indicate healthy circadian alignment; >1h creates 'biological jetlag' without travel.">
                 <span class="chrono-val" id="chrono-social-jetlag">-</span>
-                <span class="chrono-lbl">Social Jetlag</span>
+                <span class="chrono-lbl">Social Jetlag ⓘ</span>
               </div>
-              <div class="chrono-metric-card">
+              <div class="chrono-metric-card" id="card-chrono-peak" data-tooltip="Peak Focus Window: The 90-minute window of the 24-hour day where you historically log the highest volume of Study, School, and Projects.">
                 <span class="chrono-val" id="chrono-peak-window">-</span>
-                <span class="chrono-lbl">Peak Focus Window</span>
+                <span class="chrono-lbl">Peak Focus Window ⓘ</span>
               </div>
             </div>
             <!-- 24-Hour Diurnal Focus Chart -->
@@ -411,6 +429,55 @@
                 <span class="chart-legend">🟦 Sleep · 🟧 Deep Work (Study + Projects)</span>
               </div>
               <div class="diurnal-bar-container" id="diurnal-bar-container"></div>
+            </div>
+          </div>
+
+          <!-- Day-of-Week Focus Rhythm -->
+          <div class="stats-section" id="weekly-rhythm-section">
+            <div class="section-title-row">
+              <h3 class="section-title">📊 Day-of-Week Focus Rhythm</h3>
+              <span class="power-day-badge" id="rhythm-power-day">Power Day: Thursday (4.1h)</span>
+            </div>
+            <p class="section-desc">Historical daily average study & project hours across 340+ days of tracking.</p>
+            <div class="rhythm-bars-grid" id="rhythm-bars-grid">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Time-of-Day Cognitive Allocation (Diurnal Quadrants) -->
+          <div class="stats-section" id="diurnal-quadrants-section">
+            <div class="section-title-row">
+              <h3 class="section-title">🕒 Time-of-Day Cognitive Allocation</h3>
+              <span class="quadrant-summary-badge" id="quadrant-summary-badge">Peak: Afternoon (43.4%)</span>
+            </div>
+            <p class="section-desc">Distribution of deep focus hours across the 4 quarters of the 24-hour cycle.</p>
+            <div class="quadrants-grid" id="quadrants-grid">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Focus Endurance & Archive Vitality -->
+          <div class="stats-section" id="focus-endurance-section">
+            <div class="section-title-row">
+              <h3 class="section-title">⚡ Focus Endurance & Archive Vitality</h3>
+            </div>
+            <div class="chrono-metrics-grid">
+              <div class="chrono-metric-card" id="card-max-stretch" data-tooltip="Longest uninterrupted block of consecutive Study, School, or Project hours logged today.">
+                <span class="chrono-val" id="stat-max-stretch">-</span>
+                <span class="chrono-lbl">Longest Focus Today ⓘ</span>
+              </div>
+              <div class="chrono-metric-card" id="card-avg-bout" data-tooltip="Average continuous focus bout length across the analyzed period without interruption.">
+                <span class="chrono-val" id="stat-avg-bout">-</span>
+                <span class="chrono-lbl">Avg Focus Bout (30d) ⓘ</span>
+              </div>
+              <div class="chrono-metric-card" id="card-active-streak" data-tooltip="Consecutive days with at least 12.0 hours of tracked time.">
+                <span class="chrono-val" id="stat-active-streak">-</span>
+                <span class="chrono-lbl">Logging Streak ⓘ</span>
+              </div>
+              <div class="chrono-metric-card" id="card-lifetime-hours" data-tooltip="Cumulative total lifetime hours logged in Project Mnemosyne across 340+ days.">
+                <span class="chrono-val" id="stat-lifetime-hours">-</span>
+                <span class="chrono-lbl">Lifetime Hours ⓘ</span>
+              </div>
             </div>
           </div>
 
@@ -870,10 +937,24 @@
           <button class="tt-day-btn" data-day="Sunday">Sunday</button>
         </div>
 
+        <div class="tt-helper-banner">
+          <span>💡 <strong>Tip:</strong> Slots added here automatically appear as faint ghost infill (<code>👻 GHOST</code>) on unfilled blocks on this day. Press <kbd>Enter</kbd> or click Accept to log them into your permanent record.</span>
+        </div>
+
+        <div class="tt-quick-courses-row">
+          <span class="tt-quick-lbl">Quick Add Course:</span>
+          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="CSD1001" data-tag="csd1001">+ CSD1001</button>
+          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="MAT1003" data-tag="mat1003">+ MAT1003</button>
+          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="PHY1011" data-tag="phy1011">+ PHY1011</button>
+          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="ECE1001" data-tag="ece1001">+ ECE1001</button>
+          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="SNS1001" data-tag="sns1001">+ SNS1001</button>
+          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="SOE4801" data-tag="soe4801">+ SOE4801</button>
+        </div>
+
         <div class="timetable-slots-container">
           <div class="timetable-slots-header">
             <h4 id="tt-active-day-heading">Monday Scheduled Classes</h4>
-            <button id="btn-add-timetable-slot" class="tool-btn small-btn">+ Add Class Slot</button>
+            <button id="btn-add-timetable-slot" class="tool-btn small-btn">+ Add Custom Slot</button>
           </div>
           <div id="timetable-slots-list" class="timetable-slots-list">
             <!-- Slots rendered by JS -->
@@ -910,6 +991,35 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=4.0"></script>
+  <!-- About Mnemosyne & Release Lore Modal -->
+  <div id="about-modal" class="modal-backdrop hidden">
+    <div class="modal-card about-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>✨ Project Mnemosyne — Release Lore & Version History</h3>
+          <p>Named after Mnemosyne, Titaness of Memory, and her Nine Muses</p>
+        </div>
+        <button id="btn-close-about" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body about-body" id="about-modal-body">
+        <div class="about-hero-box">
+          <div class="about-badge-hero">
+            <span class="about-ver">Mnemosyne 2.3</span>
+            <span class="about-codename">Polyhymnia</span>
+            <span class="about-subname">Release: Polaris</span>
+          </div>
+          <p class="about-lore-text">
+            In Greek myth, <strong>Mnemosyne</strong> watched over the sacred waters of memory and consciousness, opposite <em>Lethe</em> (oblivion).
+            She birthed the <strong>Nine Muses</strong>—the patron deities of science, astronomy, arts, and records. Every release of Mnemosyne v2 is named in honor of her divine daughters.
+          </p>
+        </div>
+        <div class="releases-timeline" id="releases-timeline">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/script.js?v=4.2"></script>
 </body>
 </html>

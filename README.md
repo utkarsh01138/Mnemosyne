@@ -132,9 +132,17 @@ When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears 
 - **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (20–95%) with authentic macOS glassmorphism across all tiles and headers.
 - **🧭 Guided Tutorial:** On-demand interactive onboarding tour launched directly from the Keyboard Shortcuts modal (`?`).
 - **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
-- **🔮 University Timetable Ghost Overlay:** Weekly recurring class schedule (`timetable_template.json`) shows faint ghost infill on unfilled blocks with a `👻 GHOST` tag. Commit with one click or <kbd>Enter</kbd>. Custom modal editor lets you modify weekly university timetable slots.
+- **🔮 University Timetable & Quick Course Builder:** Weekly recurring class schedule (`timetable_template.json`) shows faint ghost infill on unfilled blocks with a `👻 GHOST` tag. Commit with one click or <kbd>Enter</kbd>. Custom modal editor includes one-click buttons for SNU courses (`+ CSD1001`, `+ MAT1003`, etc.) accessible from the header, weekly grid, and daily timeline.
 - **🎯 Coursework Pacing & Target Allocator:** Real-time weekly progress tracker for academic courses (`#csd1001`, `#mat1003`, etc.) showing progress bars and status indicators (`Lagging`, `On Track`, `Target Met`) against targets in `course_targets.json`.
 - **🌙 Chronobiology & Circadian Rhythm Analytics:** 30-day circadian analysis calculating average sleep duration, weekday vs. weekend sleep midpoint using circular statistics, Social Jetlag (in minutes), chronotype classification (Lark to Night Owl), and a 48-block diurnal focus distribution graph.
+- **📊 Extended Focus Analytics (Deep Work & SRI):**
+  - **Deep Work Ratio & Focus Density:** High-cognition hours (Study + School + Projects) vs leisure/recharge hours, and % of waking time spent in focus.
+  - **Sleep Regularity Index (SRI):** 0–100% circadian stability metric tracking state consistency across 24-hour intervals.
+  - **Day-of-Week Focus Rhythm:** Identifies your peak **Power Day** (Thursday at 4.1h) vs **Recharge Day** (Saturday at 2.3h).
+  - **Diurnal Quadrants:** Visual breakdown across Late Night (00–06), Morning (06–12), Afternoon (12–18), and Evening (18–24).
+  - **Focus Bout Endurance:** Longest uninterrupted focus stretch today and 30-day average unbroken study bout.
+- **ℹ️ Interactive Scientific Hover Tooltips:** Every analytics card, chronobiology metric, and diurnal bar features glassmorphic hover tooltips explaining the scientific context and calculation logic.
+- **🏛️ The Muses & Constellations Release Architecture:** Elegant mythological release system named after the Nine Muses and celestial stars (`/api/system/releases`), complete with an in-app "About & Release Lore" modal (`v2.3 Polyhymnia`).
 - **📝 Daily Headline / Micro-Log:** High-level narrative banner per day in the timeline header and weekly matrix column headers (`headlines.json`).
 - **💎 Obsidian Vault Direct Sync:** One-click / automated export directly into your Obsidian daily journal (`07_Journals/YYYY.MM.DD, Ddd, Mmmmm D[st|nd|rd|th].md`). Appends/updates the `### ⏳ Mnemosyne Log` callout and checks off `- [x] [[Project Mnemosyne|Mnemosyne]]` under `### 📅 Dailies`.
 - **⌨️ Vim Modal Navigation (`Alt+V`):** Power-user modal keyboard flow with `NORMAL`, `INSERT`, and `VISUAL` modes, supporting `j`/`k`, `h`/`l`, `V`, `yy` (yank), `p` (paste), `x`/`dd` (delete), and `:w` (git sync).
@@ -250,6 +258,8 @@ The automated test suite verifies:
 - Coursework pacing calculations and targets management (`/api/course-pacing`, `/api/course-targets`)
 - Chronobiology and circadian metrics calculation (`/api/chronobiology`)
 - Obsidian daily journal direct synchronization (`/api/export/obsidian`)
+- Extended analytics calculation: Deep work ratio, SRI, Day-of-week rhythm (`/api/stats/extended`)
+- Release metadata and lore endpoint (`/api/system/releases`)
 
 ---
 

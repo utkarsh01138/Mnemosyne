@@ -3419,3 +3419,343 @@ body.has-custom-wallpaper .lastweek-comparison-wrapper {
   font-size: 12px;
 }
 
+/* ==========================================================================
+   Release 2.3: Polyhymnia / Polaris Updates
+   ========================================================================== */
+
+/* Release Badge in Header */
+.version-tag-btn {
+  background: rgba(122, 162, 247, 0.15);
+  border: 1px solid rgba(122, 162, 247, 0.35);
+  color: var(--accent-blue);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+
+.version-tag-btn:hover {
+  background: rgba(122, 162, 247, 0.25);
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 8px rgba(122, 162, 247, 0.3);
+}
+
+/* Timetable Helpers & Quick Add */
+.tt-helper-banner {
+  background: rgba(122, 162, 247, 0.08);
+  border: 1px solid rgba(122, 162, 247, 0.2);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+  line-height: 1.4;
+}
+
+.tt-quick-courses-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tt-quick-lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.tt-quick-add {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-blue);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tt-quick-add:hover {
+  background: rgba(122, 162, 247, 0.15);
+  border-color: var(--accent-blue);
+  transform: translateY(-1px);
+}
+
+/* Day-of-Week Rhythm & Quadrants */
+.power-day-badge, .quadrant-summary-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(255, 158, 100, 0.15);
+  color: var(--accent-orange);
+  border: 1px solid rgba(255, 158, 100, 0.3);
+}
+
+.rhythm-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 14px 12px 10px;
+}
+
+.rhythm-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 120px;
+  justify-content: flex-end;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: background 0.15s ease;
+}
+
+.rhythm-col:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.rhythm-bar-wrap {
+  width: 100%;
+  max-width: 28px;
+  height: 75px;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.rhythm-bar-fill {
+  width: 100%;
+  border-radius: 3px;
+  transition: height 0.3s ease;
+}
+
+.rhythm-hours-val {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rhythm-day-lbl {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.rhythm-col.is-peak .rhythm-day-lbl {
+  color: var(--accent-orange);
+  font-weight: 700;
+}
+
+/* Quadrants Grid */
+.quadrants-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.quadrant-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px 14px;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.quadrant-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+.quadrant-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.quadrant-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.quadrant-time {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.quadrant-stat-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.quadrant-pct {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.quadrant-hours {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.quadrant-track {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.quadrant-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+/* About Modal & Release Lore */
+.about-modal-card {
+  max-width: 680px;
+}
+
+.about-hero-box {
+  background: linear-gradient(135deg, rgba(122, 162, 247, 0.12), rgba(187, 154, 247, 0.08));
+  border: 1px solid rgba(122, 162, 247, 0.25);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 18px;
+}
+
+.about-badge-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.about-ver {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-blue);
+  background: rgba(122, 162, 247, 0.2);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.about-codename {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.5px;
+}
+
+.about-subname {
+  font-size: 11px;
+  color: var(--accent-purple);
+  font-style: italic;
+}
+
+.about-lore-text {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.releases-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.release-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px 14px;
+  transition: border-color 0.15s ease;
+}
+
+.release-item.is-current {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 12px rgba(122, 162, 247, 0.1);
+}
+
+.release-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.release-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.release-icon {
+  font-size: 14px;
+}
+
+.release-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.release-date {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.release-muse-domain {
+  font-size: 11px;
+  color: var(--accent-purple);
+  margin-bottom: 6px;
+  font-style: italic;
+}
+
+.release-summary {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+
+.release-highlights-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+

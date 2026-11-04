@@ -437,6 +437,31 @@ class TestMnemosyne(unittest.TestCase):
         self.assertIn("file_name", data)
         self.assertTrue(os.path.exists(data["file_path"]))
 
+    def test_extended_stats_endpoint(self):
+        res = client.get("/api/stats/extended?days=30&date=2026-11-04")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("deep_work_hours", data)
+        self.assertIn("shallow_work_hours", data)
+        self.assertIn("deep_shallow_ratio", data)
+        self.assertIn("focus_density_pct", data)
+        self.assertIn("sri_score", data)
+        self.assertIn("sri_status", data)
+        self.assertIn("day_rhythm", data)
+        self.assertEqual(len(data["day_rhythm"]), 7)
+        self.assertIn("quadrant_data", data)
+        self.assertEqual(len(data["quadrant_data"]), 4)
+        self.assertIn("lifetime_days", data)
+        self.assertIn("lifetime_hours", data)
+
+    def test_releases_endpoint(self):
+        res = client.get("/api/system/releases")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["current_version"], "2.3")
+        self.assertEqual(data["current_codename"], "Polyhymnia")
+        self.assertTrue(len(data["releases"]) >= 4)
+
 if __name__ == "__main__":
     unittest.main()
 

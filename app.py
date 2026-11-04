@@ -1483,6 +1483,213 @@ class DataEngine:
             "diurnal_profile": diurnal_profile
         }
 
+    def get_extended_stats(self, days: int = 30, reference_date: Optional[str] = None) -> dict:
+        try:
+            if reference_date:
+                ref_dt = datetime.date.fromisoformat(reference_date)
+            else:
+                ref_dt = datetime.date.today()
+        except Exception:
+            ref_dt = datetime.date.today()
+
+        if days > 0:
+            start_dt = ref_dt - datetime.timedelta(days=days - 1)
+            start_str = start_dt.isoformat()
+            end_str = ref_dt.isoformat()
+            scoped_df = self.df[(self.df["date"] >= start_str) & (self.df["date"] <= end_str)]
+        else:
+            scoped_df = self.df
+            if not scoped_df.empty:
+                start_str = scoped_df["date"].min()
+                end_str = scoped_df["date"].max()
+            else:
+                start_str = ref_dt.isoformat()
+                end_str = ref_dt.isoformat()
+
+        total_days_evaluated = max(1, len(scoped_df["date"].unique())) if not scoped_df.empty else 1
+
+        # 1. Deep vs Shallow Work
+        deep_df = scoped_df[scoped_df["primary_category_code"].isin([1, 2, 3])]
+        shallow_df = scoped_df[scoped_df["primary_category_code"].isin([5, 6, 7, 9])]
+        sleep_df = scoped_df[scoped_df["primary_category_code"] == 0]
+        exercise_df = scoped_df[scoped_df["primary_category_code"] == 4]
+
+        deep_work_hours = round(len(deep_df) * 0.5, 1)
+        shallow_work_hours = round(len(shallow_df) * 0.5, 1)
+        sleep_hours = round(len(sleep_df) * 0.5, 1)
+        exercise_hours = round(len(exercise_df) * 0.5, 1)
+
+        deep_shallow_ratio = round(deep_work_hours / max(0.5, shallow_work_hours), 2)
+        daily_avg_deep_work = round(deep_work_hours / total_days_evaluated, 2)
+        awake_hours = max(1.0, (total_days_evaluated * 24.0) - sleep_hours)
+        focus_density_pct = round((deep_work_hours / awake_hours) * 100.0, 1)
+
+        # 2. Sleep Regularity Index (SRI)
+        sri_score = 0.0
+        sri_status = "Insufficient Data"
+        if not scoped_df.empty:
+            scoped_sleep = scoped_df.copy()
+            scoped_sleep["is_sleep"] = (scoped_sleep["primary_category_code"] == 0)
+            pivot_sleep = scoped_sleep.pivot(index="date", columns="block_index", values="is_sleep").sort_index()
+            dates_list = list(pivot_sleep.index)
+            matches = 0
+            total_compared = 0
+            for i in range(len(dates_list) - 1):
+                try:
+                    d1 = datetime.date.fromisoformat(dates_list[i])
+                    d2 = datetime.date.fromisoformat(dates_list[i + 1])
+                    if (d2 - d1).days == 1:
+                        row1 = pivot_sleep.loc[dates_list[i]]
+                        row2 = pivot_sleep.loc[dates_list[i + 1]]
+                        valid = row1.notna() & row2.notna()
+                        matches += int((row1[valid] == row2[valid]).sum())
+                        total_compared += int(valid.sum())
+                except Exception:
+                    pass
+            if total_compared > 0:
+                prop = matches / total_compared
+                sri_raw = -100.0 + (200.0 * prop)
+                sri_score = round(max(0.0, min(100.0, sri_raw)), 1)
+                if sri_score >= 80.0:
+                    sri_status = "High Regularity (Consistent Circadian Sync)"
+                elif sri_score >= 65.0:
+                    sri_status = "Moderate Regularity (Typical Student Rhythm)"
+                else:
+                    sri_status = "Variable Sleep Rhythm (Social Jetlag Risk)"
+
+        # 3. Day-of-Week Focus Rhythm (Historical Average)
+        day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        day_rhythm = []
+        peak_day = "Wednesday"
+        peak_day_hours = 0.0
+        lowest_day = "Saturday"
+        lowest_day_hours = 999.0
+
+        if not self.df.empty:
+            all_df = self.df.copy()
+            all_df["dt"] = pd.to_datetime(all_df["date"], errors="coerce")
+            all_df = all_df.dropna(subset=["dt"])
+            all_df["weekday_name"] = all_df["dt"].dt.day_name()
+            all_df["is_deep"] = all_df["primary_category_code"].isin([1, 2, 3])
+
+            for d_name in day_names:
+                sub = all_df[all_df["weekday_name"] == d_name]
+                n_uniq = max(1, len(sub["date"].unique()))
+                d_deep_blocks = len(sub[sub["is_deep"]])
+                avg_h = round((d_deep_blocks * 0.5) / n_uniq, 2)
+                day_rhythm.append({
+                    "day": d_name[:3],
+                    "day_full": d_name,
+                    "avg_focus_hours": avg_h,
+                    "sample_days": n_uniq
+                })
+                if avg_h > peak_day_hours:
+                    peak_day_hours = avg_h
+                    peak_day = d_name
+                if avg_h < lowest_day_hours:
+                    lowest_day_hours = avg_h
+                    lowest_day = d_name
+        
+        max_rhythm_h = max(1.0, max([d["avg_focus_hours"] for d in day_rhythm] or [1.0]))
+        for d in day_rhythm:
+            d["pct_of_peak"] = round((d["avg_focus_hours"] / max_rhythm_h) * 100.0, 1)
+
+        # 4. Diurnal Quadrants
+        total_deep_blocks = max(1, len(deep_df))
+        quadrants = [
+            {"label": "Late Night / Dawn", "time": "00:00 - 06:00", "blocks": (0, 11), "color": "var(--accent-purple)"},
+            {"label": "Morning", "time": "06:00 - 12:00", "blocks": (12, 23), "color": "var(--accent-blue)"},
+            {"label": "Afternoon", "time": "12:00 - 18:00", "blocks": (24, 35), "color": "var(--accent-orange)"},
+            {"label": "Evening / Night", "time": "18:00 - 24:00", "blocks": (36, 47), "color": "var(--accent-green)"}
+        ]
+        quadrant_data = []
+        for q in quadrants:
+            b_start, b_end = q["blocks"]
+            q_cnt = len(deep_df[deep_df["block_index"].between(b_start, b_end)])
+            q_hours = round(q_cnt * 0.5, 1)
+            q_pct = round((q_cnt / total_deep_blocks) * 100.0, 1)
+            quadrant_data.append({
+                "label": q["label"],
+                "time": q["time"],
+                "hours": q_hours,
+                "percentage": q_pct,
+                "color": q["color"]
+            })
+
+        # 5. Continuous Focus Streaks & Session Endurance
+        ref_day_df = self.df[self.df["date"] == ref_dt.isoformat()].sort_values("block_index")
+        cur_streak = 0
+        max_streak = 0
+        for _, row in ref_day_df.iterrows():
+            if row["primary_category_code"] in [1, 2, 3]:
+                cur_streak += 1
+                if cur_streak > max_streak:
+                    max_streak = cur_streak
+            else:
+                cur_streak = 0
+        max_stretch_today = round(max_streak * 0.5, 1)
+
+        all_bouts = []
+        for _, grp in scoped_df.groupby("date"):
+            sorted_grp = grp.sort_values("block_index")
+            b_cnt = 0
+            for _, r in sorted_grp.iterrows():
+                if r["primary_category_code"] in [1, 2, 3]:
+                    b_cnt += 1
+                else:
+                    if b_cnt > 0:
+                        all_bouts.append(b_cnt)
+                    b_cnt = 0
+            if b_cnt > 0:
+                all_bouts.append(b_cnt)
+        avg_bout_hours = round((sum(all_bouts) / len(all_bouts) * 0.5), 1) if all_bouts else 0.0
+
+        # 6. Lifetime Archive & Consistency
+        lifetime_dates = sorted(self.df["date"].unique())
+        lifetime_days = len(lifetime_dates)
+        filled_rows = len(self.df[self.df["primary_category_code"] != -2])
+        lifetime_hours = round(filled_rows * 0.5, 1)
+        lifetime_fill_rate = round((filled_rows / max(1, lifetime_days * 48)) * 100.0, 1)
+
+        active_streak = 0
+        check_dt = ref_dt
+        while True:
+            c_str = check_dt.isoformat()
+            day_rows = self.df[(self.df["date"] == c_str) & (self.df["primary_category_code"] != -2)]
+            if len(day_rows) >= 24:
+                active_streak += 1
+                check_dt -= datetime.timedelta(days=1)
+            else:
+                if check_dt == ref_dt and len(day_rows) < 24:
+                    check_dt -= datetime.timedelta(days=1)
+                    continue
+                break
+
+        return {
+            "days_analyzed": total_days_evaluated,
+            "deep_work_hours": deep_work_hours,
+            "shallow_work_hours": shallow_work_hours,
+            "sleep_hours": sleep_hours,
+            "exercise_hours": exercise_hours,
+            "deep_shallow_ratio": deep_shallow_ratio,
+            "daily_avg_deep_work": daily_avg_deep_work,
+            "focus_density_pct": focus_density_pct,
+            "sri_score": sri_score,
+            "sri_status": sri_status,
+            "day_rhythm": day_rhythm,
+            "peak_day": peak_day,
+            "peak_day_hours": peak_day_hours,
+            "lowest_day": lowest_day,
+            "lowest_day_hours": lowest_day_hours,
+            "quadrant_data": quadrant_data,
+            "max_stretch_today": max_stretch_today,
+            "avg_bout_hours": avg_bout_hours,
+            "lifetime_days": lifetime_days,
+            "lifetime_hours": lifetime_hours,
+            "lifetime_fill_rate": lifetime_fill_rate,
+            "active_streak": active_streak
+        }
+
 
 # --- Debounced Background Git Auto-Save Worker ---
 class GitAutoSaver:
@@ -2504,3 +2711,92 @@ def get_chronobiology_endpoint(
 async def export_obsidian_endpoint(payload: ObsidianSyncRequest):
     result = sync_to_obsidian(payload.date, data_engine)
     return result
+
+@app.get("/api/stats/extended")
+def get_extended_stats_endpoint(
+    days: int = Query(30, ge=0, le=365),
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+):
+    return data_engine.get_extended_stats(days=days, reference_date=date)
+
+RELEASES_METADATA = [
+    {
+        "version": "2.3",
+        "codename": "Polyhymnia",
+        "sub_codename": "Polaris",
+        "date": "2026-11-05",
+        "title": "The Observability & Deep Work Release",
+        "summary": "Deep Work vs Shallow ratios, Sleep Regularity Index (SRI), Day-of-Week historical rhythms, Diurnal quadrant analytics, rich interactive hover tooltips across all telemetry, and intuitive recurring timetable manager.",
+        "icon": "✨",
+        "muse_domain": "The Muse of Sacred Eloquence, In-Depth Memory & Deep Contemplation",
+        "highlights": [
+            "Deep Work vs Shallow Work ratio & Focus Density metrics",
+            "Sleep Regularity Index (SRI) circadian stability score (0-100%)",
+            "Day-of-Week Focus Rhythm identifying Power Days vs Recharge Days",
+            "Diurnal Quadrants (Late Night, Morning, Afternoon, Evening) distribution",
+            "Universal interactive hover tooltips across all analytics with scientific definitions",
+            "One-click SNU course slot buttons in the University Timetable builder",
+            "Release Lore & About System"
+        ]
+    },
+    {
+        "version": "2.2",
+        "codename": "Urania",
+        "sub_codename": "Hyperion",
+        "date": "2026-11-04",
+        "title": "The Circadian & Academic Power-User Engine",
+        "summary": "University timetable templates with ghost infill overlay, Coursework pacing targets, Chronobiology circadian analytics, Vim modal navigation, and Obsidian vault direct sync.",
+        "icon": "🌌",
+        "muse_domain": "The Muse of Astronomy, Celestial Patterns & Mathematics",
+        "highlights": [
+            "University Timetable Templates & Ghost Infill on empty blocks",
+            "Coursework Pacing & Target Allocator for semester courses",
+            "Chronobiology: Sleep Midpoint (circular mean), Social Jetlag, Chronotype",
+            "Vim Modal Grid Navigation (NORMAL / INSERT / VISUAL, j/k, h/l, yy, p, x, :w)",
+            "Obsidian Vault Direct Sync into 07_Journals daily notes"
+        ]
+    },
+    {
+        "version": "2.1",
+        "codename": "Thalia",
+        "sub_codename": "Astraea",
+        "date": "2026-11-03",
+        "title": "The Custom Taxonomy & Precision Release",
+        "summary": "Universal viewport-aware autocomplete, Tag Directory, Custom University Course Taxonomies, Find & Replace engine, and 6 global VS Code themes with macOS frosted glass.",
+        "icon": "🎭",
+        "muse_domain": "The Muse of Radiance, Flourishing Wit & Elegance",
+        "highlights": [
+            "Universal Viewport-Aware Autocomplete with 30-day recency filter",
+            "Tag Directory with Category Folders and Custom Badges",
+            "Batch Tag Registration for semester courses (#csd1001, #mat1003, etc.)",
+            "Integrated Find & Replace Engine with preview counts",
+            "6 VS Code Themes & macOS Frosted Glass Wallpaper Engine"
+        ]
+    },
+    {
+        "version": "2.0",
+        "codename": "Clio",
+        "sub_codename": "Primus",
+        "date": "2026-10-14",
+        "title": "The Genesis of Local Memory",
+        "summary": "The foundational transition from cloud Google Sheets to a standalone high-speed local FastAPI web application with atomic CSV upserts, background Git versioning, and Seaborn heatmaps.",
+        "icon": "📜",
+        "muse_domain": "The Muse of History, Archival Records & Longitudinal Memory",
+        "highlights": [
+            "Migration of 340+ days (16,320+ blocks) into a 6-column flat CSV schema",
+            "Atomic single-cell and drag-to-select multi-cell upsert engine",
+            "Debounced background Git auto-push worker",
+            "Longitudinal 48-block Seaborn Heatmap with 7 curated palettes",
+            "Responsive 4-pane desktop workspace with Tokyo Night Dark styling"
+        ]
+    }
+]
+
+@app.get("/api/system/releases")
+def get_releases_endpoint():
+    return {
+        "current_version": "2.3",
+        "current_codename": "Polyhymnia",
+        "current_sub_codename": "Polaris",
+        "releases": RELEASES_METADATA
+    }

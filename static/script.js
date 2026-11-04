@@ -2037,6 +2037,8 @@
     }
     loadCoursePacing(dateStr);
     loadChronobiology(dateStr);
+    loadExtendedStats(dateStr);
+    initAnalyticsTooltips();
   }
 
   function renderStatsBreakdown(data) {
@@ -3613,12 +3615,17 @@
   }
 
   function initTimetableTemplates() {
-    if (btnOpenTimetable) {
-      btnOpenTimetable.addEventListener('click', () => {
-        if (timetableModal) timetableModal.classList.remove('hidden');
-        loadTimetableTemplates();
-      });
+    const btnOpenTimetableWeekly = document.getElementById('btn-open-timetable-weekly');
+    const btnOpenTimetableTimeline = document.getElementById('btn-open-timetable-timeline');
+
+    function openTimetableModal() {
+      if (timetableModal) timetableModal.classList.remove('hidden');
+      loadTimetableTemplates();
     }
+
+    if (btnOpenTimetable) btnOpenTimetable.addEventListener('click', openTimetableModal);
+    if (btnOpenTimetableWeekly) btnOpenTimetableWeekly.addEventListener('click', openTimetableModal);
+    if (btnOpenTimetableTimeline) btnOpenTimetableTimeline.addEventListener('click', openTimetableModal);
 
     if (btnCloseTimetable) {
       btnCloseTimetable.addEventListener('click', () => {
@@ -3632,9 +3639,32 @@
       });
     }
 
+    if (timetableModal) {
+      timetableModal.addEventListener('click', (e) => {
+        if (e.target === timetableModal) timetableModal.classList.add('hidden');
+      });
+    }
+
     document.querySelectorAll('.tt-day-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         renderTimetableSlotsForDay(btn.dataset.day);
+      });
+    });
+
+    // Quick Add Course buttons in Timetable Modal
+    document.querySelectorAll('.tt-quick-add').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const course = btn.dataset.code || 'Course';
+        const tag = btn.dataset.tag || 'study';
+        if (!currentTimetableTemplate[activeTimetableDay]) {
+          currentTimetableTemplate[activeTimetableDay] = [];
+        }
+        currentTimetableTemplate[activeTimetableDay].push({
+          start_block: 18,
+          end_block: 20,
+          entry: `${course} Lecture #${tag} #study`
+        });
+        renderTimetableSlotsForDay(activeTimetableDay);
       });
     });
 
@@ -4035,6 +4065,224 @@
     });
   }
 
+  // ==========================================================================
+  // Release 2.3: Extended Analytics, Hover Tooltips & Release Lore
+  // ==========================================================================
+  const statDeepRatio = document.getElementById('stat-deep-ratio');
+  const statFocusDensity = document.getElementById('stat-focus-density');
+  const statSriScore = document.getElementById('stat-sri-score');
+  const rhythmPowerDay = document.getElementById('rhythm-power-day');
+  const rhythmBarsGrid = document.getElementById('rhythm-bars-grid');
+  const quadrantSummaryBadge = document.getElementById('quadrant-summary-badge');
+  const quadrantsGrid = document.getElementById('quadrants-grid');
+  const statMaxStretch = document.getElementById('stat-max-stretch');
+  const statAvgBout = document.getElementById('stat-avg-bout');
+  const statActiveStreak = document.getElementById('stat-active-streak');
+  const statLifetimeHours = document.getElementById('stat-lifetime-hours');
+
+  async function loadExtendedStats(dateStr) {
+    if (!statDeepRatio) return;
+    try {
+      const res = await fetch(`/api/stats/extended?days=30&date=${encodeURIComponent(dateStr)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderExtendedStats(data);
+    } catch (e) {
+      console.warn('Failed to load extended stats:', e);
+    }
+  }
+
+  function renderExtendedStats(data) {
+    if (statDeepRatio) statDeepRatio.textContent = `${data.deep_shallow_ratio.toFixed(2)}x`;
+    if (statFocusDensity) statFocusDensity.textContent = `${data.focus_density_pct.toFixed(0)}%`;
+    if (statSriScore) {
+      statSriScore.textContent = `${data.sri_score.toFixed(0)}%`;
+      statSriScore.style.color = data.sri_score >= 80 ? 'var(--accent-green)' : (data.sri_score >= 65 ? 'var(--accent-blue)' : 'var(--accent-yellow)');
+    }
+
+    if (rhythmPowerDay) {
+      rhythmPowerDay.textContent = `Power Day: ${data.peak_day} (${data.peak_day_hours.toFixed(1)}h)`;
+    }
+
+    if (rhythmBarsGrid) {
+      rhythmBarsGrid.innerHTML = '';
+      const days = data.day_rhythm || [];
+      days.forEach(d => {
+        const col = document.createElement('div');
+        col.className = `rhythm-col ${d.day_full === data.peak_day ? 'is-peak' : ''}`;
+
+        const fillH = Math.max(8, Math.round(d.pct_of_peak));
+        const fillCol = d.day_full === data.peak_day ? 'var(--accent-orange)' : 'var(--accent-blue)';
+
+        col.innerHTML = `
+          <span class="rhythm-hours-val">${d.avg_focus_hours.toFixed(1)}h</span>
+          <div class="rhythm-bar-wrap">
+            <div class="rhythm-bar-fill" style="height: ${fillH}%; background-color: ${fillCol};"></div>
+          </div>
+          <span class="rhythm-day-lbl">${escapeHtml(d.day)}</span>
+        `;
+
+        col.addEventListener('mouseenter', (e) => {
+          const html = `
+            <div class="tooltip-meta-row">
+              <span>📅 ${escapeHtml(d.day_full)} Historical Focus</span>
+              <span>${d.avg_focus_hours.toFixed(2)}h / day</span>
+            </div>
+            <div style="font-size: 11px; margin-top: 3px; color: var(--text-secondary);">
+              <div>Sample Size: <strong>${d.sample_days} weeks</strong> analyzed</div>
+              <div>Relative to Peak: <strong>${d.pct_of_peak.toFixed(0)}%</strong></div>
+            </div>
+          `;
+          showAppTooltip(e.clientX, e.clientY, html);
+        });
+        col.addEventListener('mousemove', (e) => moveAppTooltip(e.clientX, e.clientY));
+        col.addEventListener('mouseleave', hideAppTooltip);
+
+        rhythmBarsGrid.appendChild(col);
+      });
+    }
+
+    if (quadrantSummaryBadge) {
+      const bestQ = (data.quadrant_data || []).reduce((max, q) => q.percentage > max.percentage ? q : max, { label: 'Afternoon', percentage: 0 });
+      quadrantSummaryBadge.textContent = `Peak: ${bestQ.label.split(' ')[0]} (${bestQ.percentage.toFixed(0)}%)`;
+    }
+
+    if (quadrantsGrid) {
+      quadrantsGrid.innerHTML = '';
+      (data.quadrant_data || []).forEach(q => {
+        const card = document.createElement('div');
+        card.className = 'quadrant-card';
+        card.innerHTML = `
+          <div class="quadrant-header">
+            <span class="quadrant-title">${escapeHtml(q.label)}</span>
+            <span class="quadrant-time">${escapeHtml(q.time)}</span>
+          </div>
+          <div class="quadrant-stat-row">
+            <span class="quadrant-pct" style="color: ${q.color};">${q.percentage.toFixed(1)}%</span>
+            <span class="quadrant-hours">(${q.hours.toFixed(1)}h focus)</span>
+          </div>
+          <div class="quadrant-track">
+            <div class="quadrant-fill" style="width: ${Math.min(100, q.percentage)}%; background-color: ${q.color};"></div>
+          </div>
+        `;
+
+        card.addEventListener('mouseenter', (e) => {
+          const html = `
+            <div class="tooltip-meta-row">
+              <span>🕒 ${escapeHtml(q.label)}</span>
+              <span>${escapeHtml(q.time)}</span>
+            </div>
+            <div style="font-size: 11px; margin-top: 3px; color: var(--text-secondary);">
+              <div>Deep Work Hours: <strong>${q.hours.toFixed(1)}h</strong></div>
+              <div>Share of Total Focus: <strong>${q.percentage.toFixed(1)}%</strong></div>
+            </div>
+          `;
+          showAppTooltip(e.clientX, e.clientY, html);
+        });
+        card.addEventListener('mousemove', (e) => moveAppTooltip(e.clientX, e.clientY));
+        card.addEventListener('mouseleave', hideAppTooltip);
+
+        quadrantsGrid.appendChild(card);
+      });
+    }
+
+    if (statMaxStretch) statMaxStretch.textContent = `${data.max_stretch_today.toFixed(1)}h`;
+    if (statAvgBout) statAvgBout.textContent = `${data.avg_bout_hours.toFixed(1)}h`;
+    if (statActiveStreak) statActiveStreak.textContent = `${data.active_streak}d`;
+    if (statLifetimeHours) statLifetimeHours.textContent = `${data.lifetime_hours.toFixed(0)}h`;
+  }
+
+  function initAnalyticsTooltips() {
+    document.querySelectorAll('[data-tooltip]').forEach(el => {
+      if (el._tooltipBound) return;
+      el._tooltipBound = true;
+
+      el.addEventListener('mouseenter', (e) => {
+        const text = el.getAttribute('data-tooltip');
+        if (!text) return;
+        const html = `
+          <div class="tooltip-meta-row">
+            <span>ℹ️ Scientific Context</span>
+          </div>
+          <div style="font-size: 11.5px; line-height: 1.45; margin-top: 4px; max-width: 270px; color: var(--text-primary);">
+            ${escapeHtml(text)}
+          </div>
+        `;
+        showAppTooltip(e.clientX, e.clientY, html);
+      });
+      el.addEventListener('mousemove', (e) => moveAppTooltip(e.clientX, e.clientY));
+      el.addEventListener('mouseleave', hideAppTooltip);
+    });
+  }
+
+  // Release Lore & About Modal
+  const btnOpenAbout = document.getElementById('btn-open-about');
+  const aboutModal = document.getElementById('about-modal');
+  const btnCloseAbout = document.getElementById('btn-close-about');
+  const releasesTimeline = document.getElementById('releases-timeline');
+
+  function initReleaseNotesAndAbout() {
+    if (btnOpenAbout) {
+      btnOpenAbout.addEventListener('click', async () => {
+        if (aboutModal) aboutModal.classList.remove('hidden');
+        await loadReleaseNotes();
+      });
+    }
+
+    if (btnCloseAbout) {
+      btnCloseAbout.addEventListener('click', () => {
+        if (aboutModal) aboutModal.classList.add('hidden');
+      });
+    }
+
+    if (aboutModal) {
+      aboutModal.addEventListener('click', (e) => {
+        if (e.target === aboutModal) aboutModal.classList.add('hidden');
+      });
+    }
+  }
+
+  async function loadReleaseNotes() {
+    if (!releasesTimeline) return;
+    try {
+      const res = await fetch('/api/system/releases');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderReleaseNotes(data);
+    } catch (e) {
+      console.warn('Failed to load release notes:', e);
+    }
+  }
+
+  function renderReleaseNotes(data) {
+    if (!releasesTimeline) return;
+    releasesTimeline.innerHTML = '';
+    const releases = data.releases || [];
+
+    releases.forEach((rel, idx) => {
+      const item = document.createElement('div');
+      item.className = `release-item ${idx === 0 ? 'is-current' : ''}`;
+
+      const highlights = (rel.highlights || []).map(h => `<li>${escapeHtml(h)}</li>`).join('');
+
+      item.innerHTML = `
+        <div class="release-header">
+          <div class="release-title-row">
+            <span class="release-icon">${rel.icon || '✨'}</span>
+            <span class="release-name">v${escapeHtml(rel.version)} — ${escapeHtml(rel.codename)} <em style="font-size:11px; color:var(--text-muted); font-weight:normal;">(${escapeHtml(rel.sub_codename)})</em></span>
+          </div>
+          <span class="release-date">${escapeHtml(rel.date)}</span>
+        </div>
+        <div class="release-muse-domain">🏛️ ${escapeHtml(rel.muse_domain)}</div>
+        <div class="release-summary">${escapeHtml(rel.summary)}</div>
+        <ul class="release-highlights-list">
+          ${highlights}
+        </ul>
+      `;
+      releasesTimeline.appendChild(item);
+    });
+  }
+
   // --- Initializer ---
   async function init() {
     // Immediately apply saved or default theme
@@ -4054,6 +4302,8 @@
     initCourseTargetsAndPacing();
     initObsidianSync();
     initVimNavigation();
+    initReleaseNotesAndAbout();
+    initAnalyticsTooltips();
     await loadCategories();
     await loadQuickTags();
 
