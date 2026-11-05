@@ -259,3 +259,4 @@ Before publishing this repository publicly on GitHub or deploying as a standalon
    * Add `.github/workflows/test.yml` to automatically run `python -m unittest test_app.py` on every push and pull request across Linux, macOS, and Windows runners.
 4. **Containerization (Docker):**
    * Create a lightweight `Dockerfile` and `docker-compose.yml` to allow one-command deployment on self-hosted home servers (Unraid, TrueNAS, Raspberry Pi).
+
