@@ -15,6 +15,8 @@
 
 ## ⚡ Core Architecture
 
+> 📖 **Comprehensive Architectural Map:** For an in-depth codebase map, line navigation index, and contributor playbook, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ```
 Browser UI (Desktop / Mobile)
        │
@@ -183,7 +185,8 @@ Mnemosyne/
 ├── run.py                      # Production server launcher with CLI port & host bindings
 ├── run.bat                     # Windows Explorer one-click launcher
 ├── requirements.txt            # Python dependencies (FastAPI, Seaborn, Pandas, etc.)
-├── test_app.py                 # Automated unit test suite (27 tests covering API & models)
+├── test_app.py                 # Automated unit test suite (29 tests covering API & models)
+├── ARCHITECTURE.md             # Canonical codebase architecture & contributor map
 ├── time_logs.csv               # Seeded & live database (flat 6-column schema)
 ├── tags_custom.json            # Dynamic user-defined tags and category mappings
 ├── headlines.json              # Daily headlines / micro-logs
