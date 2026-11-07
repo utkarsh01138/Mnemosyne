@@ -2494,10 +2494,11 @@ def get_index():
     return {"message": "Project Mnemosyne v2 API is running. static/index.html not found."}
 
 @app.get("/api/blocks")
-def get_blocks(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
-    blocks = data_engine.get_blocks_for_date(date)
+def get_blocks(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    blocks = data_engine.get_blocks_for_date(target_date)
     return {
-        "date": date,
+        "date": target_date,
         "blocks": blocks
     }
 
@@ -2519,21 +2520,26 @@ async def upsert_blocks(payload: BatchUpdateRequest):
 
 @app.get("/api/week")
 def get_week(
-    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    view: str = Query("calendar", pattern=r"^(calendar|forward7|sunday|rolling7|days3)$")
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    view: Optional[str] = Query("calendar")
 ):
-    return data_engine.get_week_matrix(date, view_mode=view)
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    valid_views = {"calendar", "forward7", "sunday", "rolling7", "days3"}
+    view_mode = view.strip() if view and view.strip() in valid_views else "calendar"
+    return data_engine.get_week_matrix(target_date, view_mode=view_mode)
 
 @app.get("/api/last-week")
-def get_last_week(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
-    return data_engine.get_last_week_comparison(date)
+def get_last_week(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    return data_engine.get_last_week_comparison(target_date)
 
 @app.get("/api/suggestions")
 def get_suggestions(
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
     block_index: Optional[str] = Query(None),
     q: Optional[str] = Query(None)
 ):
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
     idx = None
     if block_index is not None and str(block_index).strip() != "":
         try:
@@ -2542,29 +2548,42 @@ def get_suggestions(
                 idx = val
         except ValueError:
             idx = None
-    return data_engine.get_suggestions(date_str=date, block_index=idx, q=q)
+    return data_engine.get_suggestions(date_str=target_date, block_index=idx, q=q)
 
 @app.get("/api/stats")
 def get_stats(
-    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    range: str = Query("week", pattern=r"^(day|week|month)$")
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    range: Optional[str] = Query("week")
 ):
-    return data_engine.get_stats(date_str=date, range_type=range)
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    valid_ranges = {"day", "week", "month"}
+    range_type = range.strip() if range and range.strip() in valid_ranges else "week"
+    return data_engine.get_stats(date_str=target_date, range_type=range_type)
 
 @app.get("/api/heatmap")
 def get_heatmap(
-    range: str = Query("all", pattern=r"^(7d|14d|30d|90d|all)$"),
+    range: Optional[str] = Query("all"),
     category: Optional[int] = Query(None),
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    theme: str = Query("tokyo-night", pattern=r"^(tokyo-night|catppuccin|nordic-frost|cyberpunk|warm-earth|monochrome|abyss-ocean|ayu-dark|github-dark|abyss|black-ocean)$")
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    theme: Optional[str] = Query("tokyo-night")
 ):
+    target_date = date.strip() if date and date.strip() else None
+    valid_ranges = {"7d", "14d", "30d", "90d", "all"}
+    range_val = range.strip() if range and range.strip() in valid_ranges else "all"
+    valid_themes = {
+        "tokyo-night", "catppuccin", "nordic-frost", "cyberpunk",
+        "warm-earth", "monochrome", "abyss-ocean", "ayu-dark",
+        "github-dark", "abyss", "black-ocean"
+    }
+    theme_val = theme.strip() if theme and theme.strip() in valid_themes else "tokyo-night"
+
     # If dynamic range, category isolation, or custom theme is requested:
-    if range != "all" or category is not None or theme != "tokyo-night":
+    if range_val != "all" or category is not None or theme_val != "tokyo-night":
         png_bytes = heatmap_gen.generate_scoped_heatmap_bytes(
-            range_type=range,
+            range_type=range_val,
             highlight_category=category,
-            reference_date=date,
-            theme=theme
+            reference_date=target_date,
+            theme=theme_val
         )
         if png_bytes:
             return Response(
@@ -2653,12 +2672,15 @@ def get_categories():
 
 @app.get("/api/top-tags")
 def get_top_tags(
-    limit: int = Query(10, ge=1, le=50),
-    days: int = Query(30, ge=1, le=365),
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    limit: Optional[int] = Query(10),
+    days: Optional[int] = Query(30),
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
 ):
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    lim = limit if limit is not None and 1 <= limit <= 50 else 10
+    d = days if days is not None and 1 <= days <= 365 else 30
     return {
-        "tags": data_engine.get_top_tags(limit=limit, days=days, reference_date=date)
+        "tags": data_engine.get_top_tags(limit=lim, days=d, reference_date=target_date)
     }
 
 @app.get("/api/tags/directory")
@@ -2759,31 +2781,37 @@ async def find_replace(payload: FindReplaceRequest):
 
 @app.get("/api/heatmap/matrix")
 def get_heatmap_matrix(
-    range: str = Query("30d", pattern=r"^(7d|14d|30d|90d|all)$"),
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    range: Optional[str] = Query("30d"),
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
 ):
-    return heatmap_gen.get_scoped_matrix(range_type=range, reference_date=date)
+    target_date = date.strip() if date and date.strip() else None
+    valid_ranges = {"7d", "14d", "30d", "90d", "all"}
+    range_val = range.strip() if range and range.strip() in valid_ranges else "30d"
+    return heatmap_gen.get_scoped_matrix(range_type=range_val, reference_date=target_date)
 
 @app.get("/analytics/search")
 def analytics_search(
     tag: Optional[str] = Query(None, description="Search by tag, e.g. cs, math, odyssey"),
     category: Optional[int] = Query(None, description="Filter by category code (0-9, -1)"),
-    start_date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    end_date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    start_date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    end_date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
     q: Optional[str] = Query(None, description="Full text entry search")
 ):
+    s_date = start_date.strip() if start_date and start_date.strip() else None
+    e_date = end_date.strip() if end_date and end_date.strip() else None
     return data_engine.search(
         tag=tag,
         category=category,
-        start_date=start_date,
-        end_date=end_date,
+        start_date=s_date,
+        end_date=e_date,
         query=q
     )
 
 @app.get("/api/headline")
-def get_headline(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+def get_headline(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
     headlines = load_headlines()
-    return {"date": date, "headline": headlines.get(date, "")}
+    return {"date": target_date, "headline": headlines.get(target_date, "")}
 
 @app.post("/api/headline")
 async def save_headline_endpoint(payload: HeadlineRequest):
@@ -2808,12 +2836,13 @@ async def save_timetable_template_endpoint(payload: TimetableTemplateRequest):
     return {"success": True, "template": payload.template}
 
 @app.get("/api/timetable/ghost")
-def get_timetable_ghost(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
-    return {"date": date, "ghost_entries": get_ghost_entries_for_date(date)}
+def get_timetable_ghost(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    return {"date": target_date, "ghost_entries": get_ghost_entries_for_date(target_date)}
 
 @app.get("/api/course-pacing")
-def get_course_pacing_endpoint(date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
-    ref_date = date or datetime.date.today().isoformat()
+def get_course_pacing_endpoint(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+    ref_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
     return data_engine.get_course_pacing(ref_date)
 
 @app.post("/api/course-targets")
@@ -2824,10 +2853,12 @@ async def save_course_targets_endpoint(payload: CourseTargetsRequest):
 
 @app.get("/api/chronobiology")
 def get_chronobiology_endpoint(
-    days: int = Query(30, ge=0, le=365),
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    days: Optional[int] = Query(30),
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
 ):
-    return data_engine.get_chronobiology(days=days, reference_date=date)
+    ref_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    d = days if days is not None and 0 <= days <= 365 else 30
+    return data_engine.get_chronobiology(days=d, reference_date=ref_date)
 
 @app.post("/api/export/obsidian")
 async def export_obsidian_endpoint(payload: ObsidianSyncRequest):
@@ -2897,10 +2928,12 @@ def export_backup_endpoint():
 
 @app.get("/api/stats/extended")
 def get_extended_stats_endpoint(
-    days: int = Query(30, ge=0, le=365),
-    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    days: Optional[int] = Query(30),
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
 ):
-    return data_engine.get_extended_stats(days=days, reference_date=date)
+    ref_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+    d = days if days is not None and 0 <= days <= 365 else 30
+    return data_engine.get_extended_stats(days=d, reference_date=ref_date)
 
 RELEASES_METADATA = [
     {

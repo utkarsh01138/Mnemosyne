@@ -545,7 +545,8 @@
   async function loadQuickTags() {
     if (!quickTagsList) return;
     try {
-      const res = await fetch(`/api/top-tags?limit=10&days=30&date=${encodeURIComponent(currentDate)}`);
+      const targetDate = currentDate || getLocalDateString();
+      const res = await fetch(`/api/top-tags?limit=10&days=30&date=${encodeURIComponent(targetDate)}`);
       if (!res.ok) return;
       const data = await res.json();
       topTagsCache = data.tags || [];
@@ -1480,9 +1481,13 @@
 
     // 1. Build Header Row
     weeklyTableHeaderRow.innerHTML = '<th class="time-col-header">Time Block</th>';
+    const dayCount = (weeklyData.days && weeklyData.days.length) ? weeklyData.days.length : 7;
+    const colWidthStyle = `calc((100% - 85px) / ${dayCount})`;
     weeklyData.days.forEach(day => {
       const th = document.createElement('th');
       th.className = 'weekly-day-header';
+      th.style.width = colWidthStyle;
+      th.style.maxWidth = colWidthStyle;
       if (day.is_target) th.classList.add('target-day');
 
       const headlineBadge = day.headline
@@ -4496,7 +4501,6 @@
     initAnalyticsTooltips();
     initSettingsModal();
     await loadCategories();
-    await loadQuickTags();
 
     const urlParams = new URLSearchParams(window.location.search);
     const dateParam = urlParams.get('date');
@@ -4504,6 +4508,8 @@
       ? dateParam
       : getLocalDateString();
 
+    currentDate = initialDate;
+    await loadQuickTags();
     await loadBlocksForDate(initialDate);
 
     // Live 'Now' block ticker every 60s
