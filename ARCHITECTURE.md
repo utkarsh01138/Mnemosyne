@@ -17,30 +17,48 @@ flowchart TD
         VIM["Vim Modal Controller (NORMAL / INSERT / VISUAL)"]
         AUTO["Fixed Viewport-Aware Autocomplete"]
         HOVER["Frosted Glass Tooltip Engine"]
+        SETTINGS_UI["Settings & Data Modal (⚙️)"]
     end
 
     subgraph Server ["FastAPI Web Server (localhost:8050)"]
         ROUTER["FastAPI Router (app.py)"]
         ENGINE["DataEngine (In-Memory DataFrame + Thread Lock)"]
-        GIT_WORKER["GitAutoSaver (5s Debounced Thread Worker)"]
+        SEEDER["Cold-Start Seeder (ensure_data_initialized)"]
+        GIT_WORKER["GitAutoSaver (Debounced Thread Worker)"]
         HEATMAP_WORKER["HeatmapGenerator (2s Debounced Seaborn Thread)"]
         OBSIDIAN_SYNC["Obsidian Vault Sync Bridge"]
     end
 
-    subgraph Storage ["Persistent Flat Storage"]
+    subgraph SeedTemplates ["defaults/ (Tracked in Git)"]
+        SAMPLE_CSV[("time_logs.sample.csv (30-day student log)")]
+        SAMPLE_HL[("headlines.sample.json")]
+        SAMPLE_TAGS[("tags_default.json")]
+        SAMPLE_TT[("timetable_template.sample.json")]
+        SAMPLE_CFG[("config.sample.json")]
+    end
+
+    subgraph LocalData ["data/ (GITIGNORED Private Storage)"]
         CSV[("time_logs.csv (6-Column Flat Schema)")]
         TAGS[("tags_custom.json (Custom Tag Mappings)")]
         HEADLINES[("headlines.json (Daily Micro-Logs)")]
         TIMETABLE[("timetable_template.json (Class Templates)")]
-        TARGETS[("course_targets.json (Weekly Pacing Goals)")]
+        TARGETS[("course_targets.json (Weekly Goals)")]
+        CONFIG[("config.json (Vault Path & Toggles)")]
+    end
+
+    subgraph External ["External Integrations (Optional)"]
         OBSIDIAN[("Obsidian Daily Journals (07_Journals/*.md)")]
         REMOTE[("GitHub Remote (origin/main)")]
     end
 
     UI -->|"Async JSON POST onblur / batch"| ROUTER
+    SETTINGS_UI -->|"GET/POST /api/settings"| ROUTER
     VIM --> UI
     AUTO --> UI
     HOVER --> UI
+
+    SEEDER -.->|"Auto-seed if data/ is empty"| LocalData
+    SeedTemplates -.->|"Copy on first boot"| SEEDER
 
     ROUTER --> ENGINE
     ENGINE -->|"Atomic os.replace (.tmp -> .csv)"| CSV
@@ -48,14 +66,12 @@ flowchart TD
     ENGINE -->|"Trigger Heatmap Invalidation"| HEATMAP_WORKER
     ROUTER -->|"POST /api/export/obsidian"| OBSIDIAN_SYNC
 
-    GIT_WORKER -->|"Subprocess git add/commit/push"| REMOTE
+    GIT_WORKER -->|"Subprocess git push (if enabled)"| REMOTE
     HEATMAP_WORKER -->|"Matplotlib / Seaborn Render"| UI
-    OBSIDIAN_SYNC -->|"Inject callout & check habit"| OBSIDIAN
+    OBSIDIAN_SYNC -->|"Inject callout & check habit (if enabled)"| OBSIDIAN
     CSV -->|"Initial Load on Startup"| ENGINE
     TAGS --> ENGINE
-    HEADLINES --> ROUTER
-    TIMETABLE --> ROUTER
-    TARGETS --> ROUTER
+    CONFIG --> ROUTER
 ```
 
 ---
@@ -64,26 +80,36 @@ flowchart TD
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, analytics & API endpoints (~2,800 lines)
+├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, analytics & API endpoints (~2,950 lines)
 ├── run.py                      # CLI launcher with flexible host and port configuration
 ├── run.bat                     # Windows Explorer one-click launcher
+├── run.sh                      # Linux / macOS shell launcher
 ├── migrate.py                  # One-off data migration utility from legacy wide Sheets CSV format
 ├── requirements.txt            # Python dependencies (FastAPI, Uvicorn, Pandas, Seaborn, Matplotlib, etc.)
-├── test_app.py                 # Automated test suite (29 unit tests covering API contracts & data engine)
+├── test_app.py                 # Automated test suite (31 unit tests covering API contracts & data engine)
 ├── ARCHITECTURE.md             # This document — the architectural reference manual
 ├── README.md                   # User-facing manual, screenshots, installation, and release history
 │
-├── Persistence Data Files:
-│   ├── time_logs.csv           # Primary longitudinal dataset (Flat 6-column schema, atomic writes)
-│   ├── tags_custom.json        # Dynamic custom user hashtags and their canonical category assignments
-│   ├── headlines.json          # High-level daily narrative headlines / micro-logs
-│   ├── timetable_template.json # Recurring weekly university timetable class slots
-│   └── course_targets.json     # Weekly coursework pacing targets (hours/week per course)
+├── defaults/                   # [COMMITTED] Cold-start seed templates & realistic sample student data
+│   ├── time_logs.sample.csv    # 30-day realistic sample student log (1,440 blocks)
+│   ├── headlines.sample.json   # 30-day narrative daily headlines
+│   ├── tags_default.json       # Starter hashtags & categories (#csd1001, #mat1003, #coding, etc.)
+│   ├── timetable_template.sample.json # Weekly course timetable template
+│   ├── course_targets.sample.json     # Pacing targets (hours/week)
+│   └── config.sample.json      # Default settings {"obsidian_vault_dir": "", "obsidian_sync_enabled": false}
+│
+├── data/                       # [GITIGNORED] Local isolated runtime database (never committed to git)
+│   ├── time_logs.csv           # Active user longitudinal dataset (flat 6-column schema, atomic writes)
+│   ├── headlines.json          # Active user daily narrative headlines
+│   ├── tags_custom.json        # Active user custom hashtag mappings
+│   ├── timetable_template.json # Active user weekly timetable schedule
+│   ├── course_targets.json     # Active user semester coursework targets
+│   └── config.json             # Active user settings & local Obsidian vault path
 │
 └── static/                     # Frontend web application assets (PWA enabled)
-    ├── index.html              # Semantic HTML5 DOM: 4 workspace panes, modals, and header controls (~980 lines)
-    ├── style.css               # Tokyo Night Dark design tokens, 6 VS Code themes, glassmorphism, responsive rules (~3,750 lines)
-    ├── script.js               # ES6+ frontend controller, state machine, drag selection, Vim engine, tooltips (~4,340 lines)
+    ├── index.html              # Semantic HTML5 DOM: 4 workspace panes, modals, and header controls
+    ├── style.css               # Tokyo Night Dark tokens, 6 themes, glassmorphism, responsive rules
+    ├── script.js               # ES6+ frontend controller, state machine, Vim engine, tooltips, settings
     ├── sw.js                   # Service Worker providing PWA offline asset caching
     ├── manifest.json           # Web App Manifest for mobile installation on Android / iOS
     ├── icon-192.png            # Application launcher icon (standard)

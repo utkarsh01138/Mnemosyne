@@ -458,9 +458,42 @@ class TestMnemosyne(unittest.TestCase):
         res = client.get("/api/system/releases")
         self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertEqual(data["current_version"], "2.3")
-        self.assertEqual(data["current_codename"], "Polyhymnia")
-        self.assertTrue(len(data["releases"]) >= 4)
+        self.assertEqual(data["current_version"], "2.4")
+        self.assertEqual(data["current_codename"], "Calliope")
+        self.assertEqual(data["current_sub_codename"], "Vega")
+        self.assertTrue(len(data["releases"]) >= 5)
+
+    def test_settings_endpoints(self):
+        # 1. Test GET /api/settings
+        res = client.get("/api/settings")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("obsidian_vault_dir", data)
+        self.assertIn("obsidian_sync_enabled", data)
+        self.assertIn("obsidian_vault_exists", data)
+        self.assertIn("git_sync_enabled", data)
+        self.assertIn("data_dir", data)
+        self.assertIn("total_log_records", data)
+        self.assertTrue(data["data_file_exists"])
+
+        # 2. Test POST /api/settings
+        update_payload = {
+            "obsidian_vault_dir": data["obsidian_vault_dir"],
+            "obsidian_sync_enabled": True,
+            "git_sync_enabled": False
+        }
+        post_res = client.post("/api/settings", json=update_payload)
+        self.assertEqual(post_res.status_code, 200)
+        post_data = post_res.json()
+        self.assertTrue(post_data["success"])
+        self.assertEqual(post_data["settings"]["obsidian_sync_enabled"], True)
+        self.assertEqual(post_data["settings"]["git_sync_enabled"], False)
+
+    def test_export_backup_endpoint(self):
+        res = client.get("/api/export/backup")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("text/csv", res.headers.get("content-type", ""))
+        self.assertTrue(len(res.content) > 100)
 
 if __name__ == "__main__":
     unittest.main()

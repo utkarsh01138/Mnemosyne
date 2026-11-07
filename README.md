@@ -35,9 +35,9 @@ FastAPI Local Backend (HAL :8050)
 
 - **Frontend:** Vanilla ES6+, Semantic HTML5, and CSS3 following a **Tokyo Night Dark** aesthetic (`#1a1b26`) styled with the **JetBrains Mono** font and macOS glassmorphism.
 - **Backend:** FastAPI, Uvicorn, and Python standard threading/asyncio.
-- **Storage Layer:** Human-readable flat CSV (`time_logs.csv`), ensuring full Git history auditability without opaque database binaries, paired with `tags_custom.json` for custom tag taxonomies.
+- **Storage Layer:** Human-readable flat CSV (`data/time_logs.csv`), ensuring full local privacy (gitignored) paired with a rich cold-start template suite (`defaults/`) that automatically initializes on first boot.
 - **Visualization:** Python Seaborn & Matplotlib generating a continuous longitudinal heatmap (Dates on Y-axis $\times$ 48 blocks on X-axis) with 7 distinct theme palettes.
-- **Auto-Sync Worker:** 5-second debounced thread worker executing `git add`, `git commit`, and `git push` after typing idle time.
+- **Auto-Sync Worker:** Background thread worker for optional private Git backup or instant manual CSV exports.
 
 ---
 
@@ -219,7 +219,8 @@ python -m venv .venv
 ### 2. Running the Server
 
 #### Option A: One-Click
-Double-click `run.bat` in Windows Explorer.
+- **Windows:** Double-click `run.bat` in Windows Explorer.
+- **Linux / macOS:** Run `./run.sh` in terminal (`chmod +x run.sh`).
 
 #### Option B: Terminal
 ```powershell
@@ -231,6 +232,8 @@ Double-click `run.bat` in Windows Explorer.
 # or
 .\.venv\Scripts\python.exe run.py --port 8080
 ```
+
+> 💡 **Cold Start:** On the very first launch, Mnemosyne automatically seeds a complete 30-day realistic sample student log from `defaults/` into `data/`, so all analytics, chronobiology curves, and timetable overlays render immediately! Configure your Obsidian vault path or export full backups anytime via **Settings (⚙️)** in the top bar.
 
 ### 3. Accessing the Web App
 
@@ -247,10 +250,10 @@ Run the comprehensive unit test suite:
 .\.venv\Scripts\python.exe -u -m unittest -v test_app.py
 ```
 
-The automated test suite verifies:
+The automated test suite verifies 31 integration assertions:
 - Regular expression hashtag parsing and semicolon array normalization
 - Canonical and custom tag category classification
-- Atomic single-block and multi-block upserts in `time_logs.csv`
+- Atomic single-block and multi-block upserts in `data/time_logs.csv`
 - Dynamic rolling horizon calculations (`Today - Today+6`)
 - Viewport-aware suggestion retrieval and 30-day recency filtering
 - Custom tag additions and batch registration endpoints (`/api/tags/batch`)
@@ -261,6 +264,8 @@ The automated test suite verifies:
 - Coursework pacing calculations and targets management (`/api/course-pacing`, `/api/course-targets`)
 - Chronobiology and circadian metrics calculation (`/api/chronobiology`)
 - Obsidian daily journal direct synchronization (`/api/export/obsidian`)
+- System settings and cold-start state management (`/api/settings`)
+- Data backup export streaming (`/api/export/backup`)
 - Extended analytics calculation: Deep work ratio, SRI, Day-of-week rhythm (`/api/stats/extended`)
 - Release metadata and lore endpoint (`/api/system/releases`)
 
@@ -268,7 +273,7 @@ The automated test suite verifies:
 
 ## 📜 CSV Schema Specification
 
-[`time_logs.csv`](file:///C:/MyData/MyFiles/Programming/Projects/Mnemosyne/time_logs.csv) uses a strict flat 6-column schema with `QUOTE_MINIMAL`:
+[`data/time_logs.csv`](file:///C:/MyData/MyFiles/Programming/Projects/Mnemosyne/data/time_logs.csv) uses a strict flat 6-column schema with `QUOTE_MINIMAL`:
 
 | Column | Type | Description | Example |
 |:---|:---:|:---|:---|

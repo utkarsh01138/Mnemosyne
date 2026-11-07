@@ -28,13 +28,96 @@ from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
-CSV_PATH = os.path.join(BASE_DIR, "time_logs.csv")
+DEFAULTS_DIR = os.path.join(BASE_DIR, "defaults")
+DATA_DIR = os.path.join(BASE_DIR, "data")
+
+CSV_PATH = os.path.join(DATA_DIR, "time_logs.csv")
 HEATMAP_PATH = os.path.join(STATIC_DIR, "heatmap.png")
-TAGS_CUSTOM_FILE = os.path.join(BASE_DIR, "tags_custom.json")
-HEADLINES_FILE = os.path.join(BASE_DIR, "headlines.json")
-TIMETABLE_FILE = os.path.join(BASE_DIR, "timetable_template.json")
-COURSE_TARGETS_FILE = os.path.join(BASE_DIR, "course_targets.json")
-OBSIDIAN_VAULT_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "Obsidian Stuff", "Notes"))
+TAGS_CUSTOM_FILE = os.path.join(DATA_DIR, "tags_custom.json")
+HEADLINES_FILE = os.path.join(DATA_DIR, "headlines.json")
+TIMETABLE_FILE = os.path.join(DATA_DIR, "timetable_template.json")
+COURSE_TARGETS_FILE = os.path.join(DATA_DIR, "course_targets.json")
+CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+
+
+def ensure_data_initialized():
+    """Ensure data/ directory exists and seed initial files from defaults/ if missing."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    
+    # 1. Config file
+    if not os.path.exists(CONFIG_FILE):
+        cfg_sample = os.path.join(DEFAULTS_DIR, "config.sample.json")
+        if os.path.exists(cfg_sample):
+            try:
+                import shutil
+                shutil.copyfile(cfg_sample, CONFIG_FILE)
+            except Exception as e:
+                print(f"Warning: could not seed config.json: {e}")
+        else:
+            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                json.dump({"obsidian_vault_dir": "", "obsidian_sync_enabled": False, "git_sync_enabled": False}, f, indent=2)
+
+    # 2. time_logs.csv
+    if not os.path.exists(CSV_PATH):
+        sample_csv = os.path.join(DEFAULTS_DIR, "time_logs.sample.csv")
+        if os.path.exists(sample_csv):
+            import shutil
+            shutil.copyfile(sample_csv, CSV_PATH)
+
+    # 3. headlines.json
+    if not os.path.exists(HEADLINES_FILE):
+        sample_hl = os.path.join(DEFAULTS_DIR, "headlines.sample.json")
+        if os.path.exists(sample_hl):
+            import shutil
+            shutil.copyfile(sample_hl, HEADLINES_FILE)
+
+    # 4. tags_custom.json
+    if not os.path.exists(TAGS_CUSTOM_FILE):
+        sample_tags = os.path.join(DEFAULTS_DIR, "tags_default.json")
+        if os.path.exists(sample_tags):
+            import shutil
+            shutil.copyfile(sample_tags, TAGS_CUSTOM_FILE)
+
+    # 5. timetable_template.json
+    if not os.path.exists(TIMETABLE_FILE):
+        sample_tt = os.path.join(DEFAULTS_DIR, "timetable_template.sample.json")
+        if os.path.exists(sample_tt):
+            import shutil
+            shutil.copyfile(sample_tt, TIMETABLE_FILE)
+
+    # 6. course_targets.json
+    if not os.path.exists(COURSE_TARGETS_FILE):
+        sample_ct = os.path.join(DEFAULTS_DIR, "course_targets.sample.json")
+        if os.path.exists(sample_ct):
+            import shutil
+            shutil.copyfile(sample_ct, COURSE_TARGETS_FILE)
+
+
+ensure_data_initialized()
+
+
+def load_config() -> dict:
+    """Load runtime configuration from data/config.json."""
+    ensure_data_initialized()
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception as e:
+            print(f"Warning: could not read {CONFIG_FILE}: {e}")
+    return {"obsidian_vault_dir": "", "obsidian_sync_enabled": False, "git_sync_enabled": False}
+
+
+def save_config(cfg: dict):
+    """Atomically save runtime configuration to data/config.json."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    temp_file = CONFIG_FILE + ".tmp"
+    with open(temp_file, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+    os.replace(temp_file, CONFIG_FILE)
+
 
 # --- Constants & Taxonomy ---
 TAG_REGEX = re.compile(r'#([a-zA-Z0-9_&]+)')
@@ -381,7 +464,7 @@ def load_custom_tags() -> Dict[str, int]:
     """Load user-defined and overridden tag mappings from tags_custom.json."""
     if os.path.exists(TAGS_CUSTOM_FILE):
         try:
-            with open(TAGS_CUSTOM_FILE, "r", encoding="utf-8") as f:
+            with open(TAGS_CUSTOM_FILE, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
                     return {str(k).lower(): int(v) for k, v in data.items()}
@@ -406,7 +489,7 @@ def load_headlines() -> Dict[str, str]:
     """Load daily narrative headlines from headlines.json."""
     if os.path.exists(HEADLINES_FILE):
         try:
-            with open(HEADLINES_FILE, "r", encoding="utf-8") as f:
+            with open(HEADLINES_FILE, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
                     return {str(k): str(v) for k, v in data.items()}
@@ -428,7 +511,7 @@ def load_timetable_template() -> Dict[str, list]:
     """Load weekly recurring timetable templates."""
     if os.path.exists(TIMETABLE_FILE):
         try:
-            with open(TIMETABLE_FILE, "r", encoding="utf-8") as f:
+            with open(TIMETABLE_FILE, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
                     return data
@@ -483,7 +566,7 @@ def load_course_targets() -> Dict[str, float]:
     """Load weekly target hours per course/tag from course_targets.json."""
     if os.path.exists(COURSE_TARGETS_FILE):
         try:
-            with open(COURSE_TARGETS_FILE, "r", encoding="utf-8") as f:
+            with open(COURSE_TARGETS_FILE, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
                     return {str(k): float(v) for k, v in data.items()}
@@ -1698,11 +1781,15 @@ class GitAutoSaver:
         self.debounce_seconds = debounce_seconds
         self._timer_task: Optional[asyncio.Task] = None
         self._lock = asyncio.Lock()
-        self.status = "idle"
+        self.status = "disabled" if not load_config().get("git_sync_enabled", False) else "idle"
         self.last_sync_time: Optional[str] = None
         self.last_error: Optional[str] = None
 
     def schedule_sync(self):
+        cfg = load_config()
+        if not cfg.get("git_sync_enabled", False):
+            self.status = "disabled"
+            return
         self.status = "pending"
         try:
             loop = asyncio.get_running_loop()
@@ -1720,6 +1807,10 @@ class GitAutoSaver:
             pass
 
     async def _execute_git_sync(self):
+        cfg = load_config()
+        if not cfg.get("git_sync_enabled", False):
+            self.status = "disabled"
+            return
         async with self._lock:
             self.status = "syncing"
             success, err_msg = await asyncio.to_thread(self._sync_git_worker)
@@ -1733,10 +1824,14 @@ class GitAutoSaver:
 
     def _sync_git_worker(self) -> Tuple[bool, Optional[str]]:
         """Synchronous Git sync execution run inside background thread pool."""
+        cfg = load_config()
+        if not cfg.get("git_sync_enabled", False):
+            return True, None
         try:
-            # 1. Stage time_logs.csv
+            # 1. Stage relative CSV path
+            rel_csv = os.path.relpath(CSV_PATH, self.repo_dir)
             r_add = subprocess.run(
-                ["git", "add", "time_logs.csv"],
+                ["git", "add", rel_csv],
                 cwd=self.repo_dir,
                 capture_output=True,
                 text=True
@@ -2198,12 +2293,28 @@ class ObsidianSyncRequest(BaseModel):
 
 
 def sync_to_obsidian(date_str: str, engine: DataEngine) -> dict:
+    cfg = load_config()
+    if not cfg.get("obsidian_sync_enabled", False):
+        return {
+            "success": False,
+            "disabled": True,
+            "message": "Obsidian sync is currently disabled in Settings (⚙️)."
+        }
+    
+    vault_dir = cfg.get("obsidian_vault_dir", "").strip()
+    if not vault_dir or not os.path.isdir(vault_dir):
+        return {
+            "success": False,
+            "disabled": True,
+            "message": f"Obsidian vault directory '{vault_dir}' not found. Please verify the path in Settings (⚙️)."
+        }
+
     try:
         dt = datetime.date.fromisoformat(date_str)
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid date format, expected YYYY-MM-DD")
 
-    journals_dir = os.path.join(OBSIDIAN_VAULT_DIR, "07_Journals")
+    journals_dir = os.path.join(vault_dir, "07_Journals")
     if not os.path.exists(journals_dir):
         os.makedirs(journals_dir, exist_ok=True)
 
@@ -2507,16 +2618,27 @@ def get_heatmap_status():
 
 @app.get("/api/git/status")
 def get_git_status():
+    cfg = load_config()
+    is_enabled = cfg.get("git_sync_enabled", False)
     return {
-        "status": git_saver.status,
+        "enabled": is_enabled,
+        "status": git_saver.status if is_enabled else "disabled",
         "last_sync_time": git_saver.last_sync_time,
         "last_error": git_saver.last_error
     }
 
 @app.post("/api/git/sync")
 async def trigger_git_sync():
+    cfg = load_config()
+    if not cfg.get("git_sync_enabled", False):
+        return {
+            "enabled": False,
+            "status": "disabled",
+            "message": "Git auto-save is disabled in Settings to protect private data from public commits."
+        }
     await git_saver._execute_git_sync()
     return {
+        "enabled": True,
         "status": git_saver.status,
         "last_sync_time": git_saver.last_sync_time,
         "last_error": git_saver.last_error
@@ -2712,6 +2834,67 @@ async def export_obsidian_endpoint(payload: ObsidianSyncRequest):
     result = sync_to_obsidian(payload.date, data_engine)
     return result
 
+class SettingsRequest(BaseModel):
+    obsidian_vault_dir: str = ""
+    obsidian_sync_enabled: bool = False
+    git_sync_enabled: bool = False
+
+@app.get("/api/settings")
+def get_settings_endpoint():
+    cfg = load_config()
+    vault_dir = cfg.get("obsidian_vault_dir", "").strip()
+    vault_exists = bool(vault_dir and os.path.isdir(vault_dir))
+
+    total_records = len(data_engine.df) if (data_engine and hasattr(data_engine, "df")) else 0
+    date_range = {}
+    if total_records > 0 and "date" in data_engine.df.columns:
+        dates = data_engine.df["date"].dropna().unique()
+        if len(dates) > 0:
+            date_range = {"start": str(min(dates)), "end": str(max(dates))}
+
+    return {
+        "obsidian_vault_dir": vault_dir,
+        "obsidian_sync_enabled": bool(cfg.get("obsidian_sync_enabled", False)),
+        "obsidian_vault_exists": vault_exists,
+        "git_sync_enabled": bool(cfg.get("git_sync_enabled", False)),
+        "data_dir": DATA_DIR,
+        "data_file_exists": os.path.exists(CSV_PATH),
+        "total_log_records": total_records,
+        "date_range": date_range
+    }
+
+@app.post("/api/settings")
+def save_settings_endpoint(payload: SettingsRequest):
+    current = load_config()
+    current["obsidian_vault_dir"] = payload.obsidian_vault_dir.strip()
+    current["obsidian_sync_enabled"] = bool(payload.obsidian_sync_enabled)
+    current["git_sync_enabled"] = bool(payload.git_sync_enabled)
+    save_config(current)
+
+    vault_dir = current["obsidian_vault_dir"]
+    vault_exists = bool(vault_dir and os.path.isdir(vault_dir))
+
+    return {
+        "success": True,
+        "settings": {
+            "obsidian_vault_dir": vault_dir,
+            "obsidian_sync_enabled": current["obsidian_sync_enabled"],
+            "obsidian_vault_exists": vault_exists,
+            "git_sync_enabled": current["git_sync_enabled"]
+        }
+    }
+
+@app.get("/api/export/backup")
+def export_backup_endpoint():
+    if not os.path.exists(CSV_PATH):
+        raise HTTPException(status_code=404, detail="time_logs.csv not found")
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    return FileResponse(
+        CSV_PATH,
+        media_type="text/csv",
+        filename=f"mnemosyne_backup_{timestamp}.csv"
+    )
+
 @app.get("/api/stats/extended")
 def get_extended_stats_endpoint(
     days: int = Query(30, ge=0, le=365),
@@ -2720,6 +2903,24 @@ def get_extended_stats_endpoint(
     return data_engine.get_extended_stats(days=days, reference_date=date)
 
 RELEASES_METADATA = [
+    {
+        "version": "2.4",
+        "codename": "Calliope",
+        "sub_codename": "Vega",
+        "date": "2026-11-06",
+        "title": "The Decoupled & Open-Source Architecture",
+        "summary": "Isolated private user data directory (data/), cold-start zero-config auto-seeding with sample student datasets, in-app Obsidian Vault configuration modal, and public distribution readiness.",
+        "icon": "🏛️",
+        "muse_domain": "The Muse of Epic Poetry, Master Narrative & Architectural Harmony",
+        "highlights": [
+            "Encapsulated local runtime database in .gitignored data/ directory",
+            "Zero-config auto-seeding engine populating data/ from defaults/ on fresh clone",
+            "Comprehensive 30-day realistic sample dataset & starter templates",
+            "Decoupled Obsidian vault integration with in-app Settings modal (⚙️)",
+            "System configuration API (/api/settings) with live path verification",
+            "Sanitized Git repository architecture for public open-source release"
+        ]
+    },
     {
         "version": "2.3",
         "codename": "Polyhymnia",
@@ -2795,8 +2996,8 @@ RELEASES_METADATA = [
 @app.get("/api/system/releases")
 def get_releases_endpoint():
     return {
-        "current_version": "2.3",
-        "current_codename": "Polyhymnia",
-        "current_sub_codename": "Polaris",
+        "current_version": "2.4",
+        "current_codename": "Calliope",
+        "current_sub_codename": "Vega",
         "releases": RELEASES_METADATA
     }

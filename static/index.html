@@ -25,7 +25,7 @@
     <div class="header-brand">
       <div class="brand-logo">M</div>
       <div class="brand-text">
-        <h1>Mnemosyne <button id="btn-open-about" class="version-tag-btn" title="About Mnemosyne & Release Lore: v2.3 Polyhymnia">v2.3 Polyhymnia</button></h1>
+        <h1>Mnemosyne <button id="btn-open-about" class="version-tag-btn" title="About Mnemosyne & Release Lore: v2.4 Calliope">v2.4 Calliope</button></h1>
         <p class="subtitle">Longitudinal Behavior Memory Engine</p>
       </div>
     </div>
@@ -104,6 +104,12 @@
       <button id="btn-sync-obsidian" class="tool-btn" title="Sync Today's Log directly to Obsidian 07_Journals">
         <span class="icon">📓</span>
         <span class="btn-label">Obsidian</span>
+      </button>
+
+      <!-- Settings & Integrations Trigger -->
+      <button id="btn-open-settings" class="tool-btn" title="System Settings & Integrations (Obsidian, Data, Sync)">
+        <span class="icon">⚙️</span>
+        <span class="btn-label">Settings</span>
       </button>
 
       <!-- Vim Mode Status Pill -->
@@ -1016,6 +1022,83 @@
         <div class="releases-timeline" id="releases-timeline">
           <!-- Populated by JS -->
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Integrations Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card settings-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>⚙️ System Settings & Data Architecture</h3>
+          <p>Configure local directories, Obsidian journal sync, and private data backups</p>
+        </div>
+        <button id="btn-close-settings" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body settings-body">
+        
+        <!-- Obsidian Integration Card -->
+        <div class="settings-section">
+          <h4>📓 Obsidian Vault Integration</h4>
+          <p class="settings-desc">Link your local Obsidian vault to export 48-block daily timeline logs and coursework pacing directly into your <code>07_Journals</code> daily notes.</p>
+          
+          <div class="settings-row">
+            <label class="settings-toggle-label">
+              <input type="checkbox" id="settings-obsidian-enabled">
+              <span class="toggle-switch"></span>
+              <strong>Enable Obsidian Daily Sync</strong>
+            </label>
+          </div>
+
+          <div class="settings-field-group">
+            <label for="settings-obsidian-path">Obsidian Vault Root Directory:</label>
+            <div class="settings-input-row">
+              <input type="text" id="settings-obsidian-path" placeholder="e.g. C:\Users\Username\Documents\Obsidian Vault or /home/user/notes" autocomplete="off" spellcheck="false">
+              <button type="button" id="btn-test-obsidian-path" class="tool-btn small-btn">Verify Path</button>
+            </div>
+            <div id="settings-obsidian-status" class="settings-status-indicator"></div>
+          </div>
+        </div>
+
+        <!-- Local Data & Storage Section -->
+        <div class="settings-section">
+          <h4>💾 Local Storage & Cold-Start Data</h4>
+          <p class="settings-desc">All tracking logs, custom tags, daily headlines, and timetable templates live exclusively inside the local <code>data/</code> folder. Git ignores this directory by default to keep personal data safe.</p>
+          
+          <div class="settings-data-stats" id="settings-data-stats">
+            <div class="stat-pill"><span class="pill-k">Directory:</span> <span class="pill-v" id="settings-data-dir">data/</span></div>
+            <div class="stat-pill"><span class="pill-k">Tracked Blocks:</span> <span class="pill-v" id="settings-data-records">—</span></div>
+            <div class="stat-pill"><span class="pill-k">Timeline Span:</span> <span class="pill-v" id="settings-data-range">—</span></div>
+          </div>
+
+          <div class="settings-actions-row">
+            <a id="btn-export-backup" href="/api/export/backup" download class="tool-btn small-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+              <span>📥</span> Download Complete CSV Backup
+            </a>
+          </div>
+        </div>
+
+        <!-- Git Auto-Versioning Section -->
+        <div class="settings-section">
+          <h4>🛡️ Git Auto-Versioning</h4>
+          <p class="settings-desc">Controls background Git commits and pushes. <em>Keep disabled for public repositories</em> to prevent leaking personal routines or study habits to public GitHub.</p>
+          
+          <div class="settings-row">
+            <label class="settings-toggle-label">
+              <input type="checkbox" id="settings-git-enabled">
+              <span class="toggle-switch"></span>
+              <strong>Enable Background Git Auto-Save</strong>
+            </label>
+            <span id="settings-git-badge" class="badge-disabled">Disabled (Safe for Public Repo)</span>
+          </div>
+        </div>
+
+        <div class="settings-footer">
+          <button id="btn-save-settings" class="btn-primary-action">Save Settings</button>
+          <button id="btn-cancel-settings" class="batch-btn cancel-btn">Cancel</button>
+        </div>
+
       </div>
     </div>
   </div>

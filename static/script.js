@@ -3895,6 +3895,14 @@
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (data.disabled) {
+        showToast(data.message || 'Obsidian sync is disabled. Configure in Settings (⚙️).');
+        if (obsidianSyncMsg) {
+          obsidianSyncMsg.textContent = data.message || 'Obsidian sync is disabled. Configure in Settings (⚙️).';
+          obsidianSyncMsg.style.color = 'var(--text-muted)';
+        }
+        return;
+      }
       showToast(`✔ Synced to ${data.file_name}! (Habit checked off)`);
       if (obsidianSyncMsg) {
         obsidianSyncMsg.textContent = `✔ Successfully synchronized with ${data.file_name} (${data.total_hours.toFixed(1)}h logged). Dailies task checked off!`;
@@ -4283,6 +4291,168 @@
     });
   }
 
+  // ==========================================================================
+  // Settings & Integrations Modal (v2.4 Calliope)
+  // ==========================================================================
+  const btnOpenSettings = document.getElementById('btn-open-settings');
+  const settingsModal = document.getElementById('settings-modal');
+  const btnCloseSettings = document.getElementById('btn-close-settings');
+  const btnCancelSettings = document.getElementById('btn-cancel-settings');
+  const btnSaveSettings = document.getElementById('btn-save-settings');
+  const btnTestObsidianPath = document.getElementById('btn-test-obsidian-path');
+  
+  const settingsObsidianEnabled = document.getElementById('settings-obsidian-enabled');
+  const settingsObsidianPath = document.getElementById('settings-obsidian-path');
+  const settingsObsidianStatus = document.getElementById('settings-obsidian-status');
+  
+  const settingsDataDir = document.getElementById('settings-data-dir');
+  const settingsDataRecords = document.getElementById('settings-data-records');
+  const settingsDataRange = document.getElementById('settings-data-range');
+  
+  const settingsGitEnabled = document.getElementById('settings-git-enabled');
+  const settingsGitBadge = document.getElementById('settings-git-badge');
+
+  function initSettingsModal() {
+    if (btnOpenSettings) {
+      btnOpenSettings.addEventListener('click', async () => {
+        if (settingsModal) settingsModal.classList.remove('hidden');
+        await loadSettingsData();
+      });
+    }
+
+    if (btnCloseSettings) {
+      btnCloseSettings.addEventListener('click', () => {
+        if (settingsModal) settingsModal.classList.add('hidden');
+      });
+    }
+
+    if (btnCancelSettings) {
+      btnCancelSettings.addEventListener('click', () => {
+        if (settingsModal) settingsModal.classList.add('hidden');
+      });
+    }
+
+    if (settingsModal) {
+      settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) settingsModal.classList.add('hidden');
+      });
+    }
+
+    if (btnTestObsidianPath) {
+      btnTestObsidianPath.addEventListener('click', async () => {
+        const pathVal = settingsObsidianPath ? settingsObsidianPath.value.trim() : '';
+        if (!pathVal) {
+          if (settingsObsidianStatus) {
+            settingsObsidianStatus.className = 'settings-status-indicator invalid';
+            settingsObsidianStatus.textContent = '❌ Please enter a directory path';
+          }
+          return;
+        }
+        try {
+          const res = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              obsidian_vault_dir: pathVal,
+              obsidian_sync_enabled: settingsObsidianEnabled ? settingsObsidianEnabled.checked : false,
+              git_sync_enabled: settingsGitEnabled ? settingsGitEnabled.checked : false
+            })
+          });
+          const data = await res.json();
+          if (data.settings && data.settings.obsidian_vault_exists) {
+            settingsObsidianStatus.className = 'settings-status-indicator valid';
+            settingsObsidianStatus.textContent = '✅ Valid Obsidian vault directory detected!';
+          } else {
+            settingsObsidianStatus.className = 'settings-status-indicator invalid';
+            settingsObsidianStatus.textContent = '❌ Path does not exist or is not a valid folder on this machine.';
+          }
+        } catch (e) {
+          if (settingsObsidianStatus) {
+            settingsObsidianStatus.className = 'settings-status-indicator invalid';
+            settingsObsidianStatus.textContent = '❌ Error testing path: ' + e.message;
+          }
+        }
+      });
+    }
+
+    if (btnSaveSettings) {
+      btnSaveSettings.addEventListener('click', async () => {
+        try {
+          const payload = {
+            obsidian_vault_dir: settingsObsidianPath ? settingsObsidianPath.value.trim() : '',
+            obsidian_sync_enabled: settingsObsidianEnabled ? settingsObsidianEnabled.checked : false,
+            git_sync_enabled: settingsGitEnabled ? settingsGitEnabled.checked : false
+          };
+          const res = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          showToast('Settings saved successfully!');
+          if (settingsModal) settingsModal.classList.add('hidden');
+          pollGitStatus();
+        } catch (e) {
+          showToast('Failed to save settings: ' + e.message);
+        }
+      });
+    }
+
+    if (settingsGitEnabled) {
+      settingsGitEnabled.addEventListener('change', () => {
+        if (settingsGitBadge) {
+          if (settingsGitEnabled.checked) {
+            settingsGitBadge.className = 'badge-disabled';
+            settingsGitBadge.style.color = '#ff9e64';
+            settingsGitBadge.textContent = 'Enabled (Auto-push active)';
+          } else {
+            settingsGitBadge.className = 'badge-disabled';
+            settingsGitBadge.style.color = '';
+            settingsGitBadge.textContent = 'Disabled (Safe for Public Repo)';
+          }
+        }
+      });
+    }
+  }
+
+  async function loadSettingsData() {
+    try {
+      const res = await fetch('/api/settings');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      if (settingsObsidianPath) settingsObsidianPath.value = data.obsidian_vault_dir || '';
+      if (settingsObsidianEnabled) settingsObsidianEnabled.checked = !!data.obsidian_sync_enabled;
+      if (settingsGitEnabled) {
+        settingsGitEnabled.checked = !!data.git_sync_enabled;
+        settingsGitEnabled.dispatchEvent(new Event('change'));
+      }
+
+      if (settingsObsidianStatus) {
+        if (data.obsidian_vault_dir) {
+          if (data.obsidian_vault_exists) {
+            settingsObsidianStatus.className = 'settings-status-indicator valid';
+            settingsObsidianStatus.textContent = '✅ Valid Obsidian vault directory';
+          } else {
+            settingsObsidianStatus.className = 'settings-status-indicator invalid';
+            settingsObsidianStatus.textContent = '⚠️ Configured folder not found on this machine';
+          }
+        } else {
+          settingsObsidianStatus.className = 'settings-status-indicator';
+          settingsObsidianStatus.textContent = '';
+        }
+      }
+
+      if (settingsDataDir) settingsDataDir.textContent = data.data_dir || 'data/';
+      if (settingsDataRecords) settingsDataRecords.textContent = `${data.total_log_records.toLocaleString()} blocks`;
+      if (settingsDataRange && data.date_range && data.date_range.start) {
+        settingsDataRange.textContent = `${data.date_range.start} → ${data.date_range.end}`;
+      }
+    } catch (e) {
+      console.warn('Failed to load settings:', e);
+    }
+  }
+
   // --- Initializer ---
   async function init() {
     // Immediately apply saved or default theme
@@ -4304,6 +4474,7 @@
     initVimNavigation();
     initReleaseNotesAndAbout();
     initAnalyticsTooltips();
+    initSettingsModal();
     await loadCategories();
     await loadQuickTags();
 
