@@ -425,6 +425,61 @@ body {
   border-color: var(--border-strong);
 }
 
+/* Header Action Tool Buttons — Icon-only by default, expanding smoothly on hover */
+.header-actions .tool-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 5px 8px;
+  height: 28px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.header-actions .tool-btn .icon {
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.header-actions .tool-btn .btn-label {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease, margin-left 0.15s ease;
+  margin-left: 0;
+  font-weight: 500;
+  display: inline-block;
+}
+
+.header-actions .tool-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  padding: 5px 10px;
+  gap: 5px;
+}
+
+.header-actions .tool-btn:hover .btn-label {
+  max-width: 90px;
+  opacity: 1;
+  margin-left: 5px;
+}
+
 /* Global Hidden Utility */
 .hidden {
   display: none !important;
@@ -1118,6 +1173,7 @@ body {
 
 .weekly-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-family: var(--font-mono);
@@ -1134,6 +1190,8 @@ body {
   text-align: left;
   z-index: 10;
   color: var(--text-secondary);
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .weekly-table th.time-col-header {
@@ -1144,12 +1202,16 @@ body {
   background: var(--bg-card);
   width: 85px;
   min-width: 85px;
+  max-width: 85px;
   border-right: 2px solid var(--border-strong);
 }
 
 .weekly-day-header {
   cursor: pointer;
   transition: background 0.15s ease;
+  overflow: hidden;
+  vertical-align: top;
+  box-sizing: border-box;
 }
 
 .weekly-day-header:hover {
@@ -3020,19 +3082,42 @@ body.has-custom-wallpaper .lastweek-comparison-wrapper {
   animation: fadeIn 0.2s ease;
 }
 
-/* Weekly Column Headline */
+/* Weekly Column Headline — Fixed-width, non-stretching, horizontally scrollable inside its box */
 .week-col-headline {
   font-size: 9.5px;
   color: var(--accent-cyan);
   font-style: italic;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 2px 4px;
-  margin-top: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 6px;
+  margin-top: 3px;
   background: rgba(122, 162, 247, 0.08);
-  border-radius: 3px;
-  text-align: center;
+  border: 1px solid rgba(122, 162, 247, 0.16);
+  border-radius: 4px;
+  text-align: left;
+  max-width: 100%;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(122, 162, 247, 0.35) transparent;
+  cursor: text;
+}
+
+.week-col-headline::-webkit-scrollbar {
+  height: 3px;
+}
+
+.week-col-headline::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.week-col-headline::-webkit-scrollbar-thumb {
+  background: rgba(122, 162, 247, 0.35);
+  border-radius: 2px;
+}
+
+.week-col-headline::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-blue);
 }
 
 /* ==========================================================================

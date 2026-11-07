@@ -1498,6 +1498,20 @@
       th.addEventListener('click', () => {
         loadBlocksForDate(day.date);
       });
+
+      const hlElem = th.querySelector('.week-col-headline');
+      if (hlElem) {
+        hlElem.addEventListener('click', (e) => {
+          e.stopPropagation();
+        });
+        hlElem.addEventListener('wheel', (e) => {
+          if (e.deltaY !== 0) {
+            hlElem.scrollLeft += e.deltaY;
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, { passive: false });
+      }
       weeklyTableHeaderRow.appendChild(th);
     });
 
@@ -2164,6 +2178,12 @@
   }
 
   function updateGitStatusUI(data) {
+    if (!gitStatusPill) return;
+    if (data.enabled === false || data.status === 'disabled') {
+      gitStatusPill.style.display = 'none';
+      return;
+    }
+    gitStatusPill.style.display = '';
     const status = data.status || 'idle';
     lastGitError = data.last_error || '';
     gitStatusPill.className = `status-pill status-git status-git-${status}`;
