@@ -2,6 +2,12 @@
 
 > *“Mnemosyne — The Greek goddess of memory, fitting for a system designed to maintain longitudinal memory of personal behavior over time.”*
 
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/Tests-31%20Passed-success)](test_app.py)
+[![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-purple)](data/)
+
 **Project Mnemosyne v2** is a unified, high-speed, local personal time-tracking web application designed to sustainably track 100% of daily time. It eliminates the computational latency of cloud spreadsheets through local storage, atomic CSV upserts, an automated background Git synchronization engine, and programmatic Seaborn heatmaps with customizable palettes.
 
 ---
@@ -9,7 +15,7 @@
 ## 🏛 Context & Evolution
 
 - **Version 1 (Google Sheets):** Maintained 340+ days of continuous tracking across 16,320 30-minute time blocks. As the formula matrix grew, cloud recalculation times degraded and broke conditional formatting.
-- **Version 2 (Local Engine):** Consolidated into a local web application running on the primary workstation (**HAL**), accessible over LAN and Tailscale on mobile (**Titan**). Replaces tedious cell-by-cell typing with rapid click-and-drag batch logging, instant `onblur` auto-saving, universal viewport-aware autocomplete, interactive hover inspection, and automated remote Git versioning.
+- **Version 2 (Local Engine):** Consolidated into a local web application running locally on your workstation, accessible seamlessly over local Wi-Fi or Tailscale on mobile devices (Android / iOS PWA). Replaces tedious cell-by-cell typing with rapid click-and-drag batch logging, instant `onblur` auto-saving, universal viewport-aware autocomplete, interactive hover inspection, and automated remote Git versioning.
 
 ---
 
@@ -18,14 +24,14 @@
 > 📖 **Comprehensive Architectural Map:** For an in-depth codebase map, line navigation index, and contributor playbook, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
-Browser UI (Desktop / Mobile)
+Browser UI (Desktop / Mobile PWA)
        │
        ▼  (Async JSON POST on blur / batch apply)
-FastAPI Local Backend (HAL :8050)
-       ├──► Atomic Upsert ──► Local time_logs.csv (QUOTE_MINIMAL)
+FastAPI Local Backend (localhost:8050)
+       ├──► Atomic Upsert ──► data/time_logs.csv (QUOTE_MINIMAL)
        │                              │
-       │                              ▼ (5s Debounced Thread Worker)
-       │                      Subprocess Git Auto-Push (origin/main)
+       │                              ▼ (Optional Background Thread)
+       │                      Subprocess Git Auto-Push (Private Repo)
        │
        ├──► Seaborn Engine ──► 2s Debounced Heatmap PNG (48×N Matrix, 7 Palettes)
        │                              │
@@ -144,7 +150,8 @@ When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears 
   - **Diurnal Quadrants:** Visual breakdown across Late Night (00–06), Morning (06–12), Afternoon (12–18), and Evening (18–24).
   - **Focus Bout Endurance:** Longest uninterrupted focus stretch today and 30-day average unbroken study bout.
 - **ℹ️ Interactive Scientific Hover Tooltips:** Every analytics card, chronobiology metric, and diurnal bar features glassmorphic hover tooltips explaining the scientific context and calculation logic.
-- **🏛️ The Muses & Constellations Release Architecture:** Elegant mythological release system named after the Nine Muses and celestial stars (`/api/system/releases`), complete with an in-app "About & Release Lore" modal (`v2.3 Polyhymnia`).
+- **🏛️ The Muses & Constellations Release Architecture:** Elegant mythological release system named after the Nine Muses and celestial stars (`/api/system/releases`), complete with an in-app "About & Release Lore" modal (`v2.4 Calliope / Vega`).
+- **⚙️ Settings & Decoupled Architecture:** In-app configuration modal allowing users to customize their Obsidian vault directory with live path verification, toggle daily notes integration, view data storage stats, and export full CSV backups on demand.
 - **📝 Daily Headline / Micro-Log:** High-level narrative banner per day in the timeline header and weekly matrix column headers (`headlines.json`).
 - **💎 Obsidian Vault Direct Sync:** One-click / automated export directly into your Obsidian daily journal (`07_Journals/YYYY.MM.DD, Ddd, Mmmmm D[st|nd|rd|th].md`). Appends/updates the `### ⏳ Mnemosyne Log` callout and checks off `- [x] [[Project Mnemosyne|Mnemosyne]]` under `### 📅 Dailies`.
 - **⌨️ Vim Modal Navigation (`Alt+V`):** Power-user modal keyboard flow with `NORMAL`, `INSERT`, and `VISUAL` modes, supporting `j`/`k`, `h`/`l`, `V`, `yy` (yank), `p` (paste), `x`/`dd` (delete), and `:w` (git sync).
@@ -180,24 +187,40 @@ Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet and 
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, atomic upsert engine, Git worker, chronobiology & Obsidian sync
-├── migrate.py                  # One-off migration script from legacy wide Sheets CSV
-├── run.py                      # Production server launcher with CLI port & host bindings
+├── app.py                      # FastAPI core, DataEngine, atomic upsert engine, chronobiology, settings API
+├── run.py                      # Multi-platform launcher with CLI port & host bindings
 ├── run.bat                     # Windows Explorer one-click launcher
+├── run.sh                      # Linux / macOS shell launcher
 ├── requirements.txt            # Python dependencies (FastAPI, Seaborn, Pandas, etc.)
-├── test_app.py                 # Automated unit test suite (29 tests covering API & models)
+├── test_app.py                 # Automated unit test suite (31 tests covering API & data engine)
 ├── ARCHITECTURE.md             # Canonical codebase architecture & contributor map
-├── time_logs.csv               # Seeded & live database (flat 6-column schema)
-├── tags_custom.json            # Dynamic user-defined tags and category mappings
-├── headlines.json              # Daily headlines / micro-logs
-├── timetable_template.json     # Recurring weekly university timetable slots
-├── course_targets.json         # Weekly coursework pacing targets
-├── static/
-│   ├── index.html              # Tokyo Night Dark responsive interface & modals
-│   ├── style.css               # Styling, glassmorphic tokens, and responsive breakpoints
-│   ├── script.js               # Frontend controller, drag selection, autocomplete, Vim & tooltips
-│   └── heatmap.png             # Generated Seaborn longitudinal heatmap
-└── .venv/                      # Isolated virtual environment
+├── README.md                   # User guide & documentation
+├── LICENSE                     # MIT License
+├── .github/workflows/test.yml  # Multi-OS matrix CI/CD (Ubuntu, Windows, macOS)
+│
+├── defaults/                   # [COMMITTED] Seed templates & 30-day realistic sample data
+│   ├── time_logs.sample.csv    # 30-day student sample schedule (1,440 blocks)
+│   ├── headlines.sample.json   # Narrative sample micro-logs
+│   ├── tags_default.json       # Starter tag mappings (#csd1001, #mat1003, #coding, etc.)
+│   ├── timetable_template.sample.json # Weekly course timetable template
+│   ├── course_targets.sample.json     # Course pacing target hours
+│   └── config.sample.json      # Default settings template
+│
+├── data/                       # [GITIGNORED] Local isolated private user database
+│   ├── time_logs.csv           # Active user 48-block longitudinal time logs
+│   ├── headlines.json          # Active user daily headlines
+│   ├── tags_custom.json        # Active user custom tag mappings
+│   ├── timetable_template.json # Active user class schedule
+│   ├── course_targets.json     # Active user semester targets
+│   └── config.json             # Active user settings & local Obsidian vault path
+│
+└── static/                     # Frontend web application assets (PWA enabled)
+    ├── index.html              # Tokyo Night Dark responsive interface & modals
+    ├── style.css               # Styling, glassmorphic tokens, and responsive breakpoints
+    ├── script.js               # Frontend controller, drag selection, autocomplete, Vim, tooltips, settings
+    ├── sw.js                   # Service Worker providing PWA offline asset caching
+    ├── manifest.json           # Web App Manifest for mobile installation
+    └── heatmap.png             # Programmatically generated longitudinal Seaborn heatmap cache
 ```
 
 ---
@@ -206,14 +229,22 @@ Mnemosyne/
 
 ### 1. Requirements & Setup
 
-Ensure Python 3.10+ and Git are installed:
+Ensure Python 3.10+ and Git are installed on your system.
 
-```powershell
-cd C:\MyData\MyFiles\Programming\Projects\Mnemosyne
+```bash
+# Clone the repository
+git clone https://github.com/utkarsh01138/Mnemosyne.git
+cd Mnemosyne
 
-# Create virtual environment and install dependencies
+# Create virtual environment
 python -m venv .venv
+
+# On Windows:
 .\.venv\Scripts\pip install -r requirements.txt
+
+# On Linux / macOS:
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
 ### 2. Running the Server
@@ -223,31 +254,44 @@ python -m venv .venv
 - **Linux / macOS:** Run `./run.sh` in terminal (`chmod +x run.sh`).
 
 #### Option B: Terminal
-```powershell
-# Default launch on port 8050
+```bash
+# Windows
 .\.venv\Scripts\python.exe run.py
 
-# Launch on a custom port (e.g. 8080)
-.\.venv\Scripts\python.exe run.py 8080
-# or
-.\.venv\Scripts\python.exe run.py --port 8080
+# Linux / macOS
+python3 run.py
 ```
+
+*To run on a custom port:* `python run.py 8080` or `python run.py --port 8080`.
 
 > 💡 **Cold Start:** On the very first launch, Mnemosyne automatically seeds a complete 30-day realistic sample student log from `defaults/` into `data/`, so all analytics, chronobiology curves, and timetable overlays render immediately! Configure your Obsidian vault path or export full backups anytime via **Settings (⚙️)** in the top bar.
 
 ### 3. Accessing the Web App
 
-- **Workstation (HAL):** [http://localhost:8050](http://localhost:8050)
-- **Mobile (Titan via LAN / Tailscale):** `http://<HAL-IP>:8050` (Add to Home Screen for standalone PWA experience)
+- **Desktop / Laptop:** [http://localhost:8050](http://localhost:8050)
+- **Mobile Devices (LAN / Tailscale):** `http://<YOUR-IP>:8050` (Add to Home Screen for a standalone fullscreen PWA experience)
+
+---
+
+## 🔒 Local-First & Privacy Philosophy
+
+- **Zero Cloud Tracking:** Mnemosyne contains zero third-party analytics, tracking pixels, or remote telemetry.
+- **Strict Data Isolation:** All your behavioral data, personal notes, timetables, and custom tags live exclusively in the `.gitignore`d `data/` directory.
+- **Public Repo Safety:** Pushing commits to GitHub will never broadcast your private tracking data. You can export complete CSV backups with one click in Settings (⚙️).
+- **Optional Obsidian Integration:** Syncing daily logs to Obsidian is entirely optional and configurable in Settings.
 
 ---
 
 ## 🧪 Testing & Verification
 
-Run the comprehensive unit test suite:
+Run the comprehensive automated test suite (31 unit tests across all routes and engines):
 
 ```powershell
+# Windows
 .\.venv\Scripts\python.exe -u -m unittest -v test_app.py
+
+# Linux / macOS
+python3 -u -m unittest -v test_app.py
 ```
 
 The automated test suite verifies 31 integration assertions:
@@ -283,3 +327,9 @@ The automated test suite verifies 31 integration assertions:
 | `entry` | `string` | Raw natural language description with hashtags | `Making compiler notes #csd1001 #study` |
 | `primary_category_code` | `int` | First resolved category code (`-1` to `9`) | `1` |
 | `all_tags_array` | `string` | Semicolon-delimited list of all extracted tags | `csd1001;study` |
+
+---
+
+## 📄 License
+
+This project is licensed under the [MIT License](LICENSE) — feel free to use, modify, and distribute it for personal or academic workflows.
