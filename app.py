@@ -1828,10 +1828,9 @@ class GitAutoSaver:
         if not cfg.get("git_sync_enabled", False):
             return True, None
         try:
-            # 1. Stage relative CSV path
-            rel_csv = os.path.relpath(CSV_PATH, self.repo_dir)
+            # 1. Stage all tracked and modified data files in data/
             r_add = subprocess.run(
-                ["git", "add", rel_csv],
+                ["git", "add", "-A"],
                 cwd=self.repo_dir,
                 capture_output=True,
                 text=True
@@ -1868,7 +1867,17 @@ class GitAutoSaver:
                 if r_commit.returncode != 0:
                     return False, f"Git commit error: {r_commit.stderr.strip() or r_commit.stdout.strip()}"
 
-            # 4. Push to remote origin main
+            # 4. Check if remote origin exists before pushing
+            r_remote = subprocess.run(
+                ["git", "remote"],
+                cwd=self.repo_dir,
+                capture_output=True,
+                text=True
+            )
+            if "origin" not in r_remote.stdout:
+                return True, None
+
+            # 5. Push to remote origin main
             r_push = subprocess.run(
                 ["git", "push", "origin", "main"],
                 cwd=self.repo_dir,
@@ -2241,7 +2250,7 @@ app.add_middleware(
 )
 
 data_engine = DataEngine(CSV_PATH)
-git_saver = GitAutoSaver(BASE_DIR, debounce_seconds=5.0)
+git_saver = GitAutoSaver(DATA_DIR, debounce_seconds=5.0)
 heatmap_gen = HeatmapGenerator(data_engine, HEATMAP_PATH, debounce_seconds=2.0)
 
 # Mount static folder
