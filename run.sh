@@ -2,6 +2,40 @@
 # Project Mnemosyne v2 Launcher (Linux/macOS)
 cd "$(dirname "$0")"
 
+# Subcommand: stop
+if [ "$1" = "stop" ]; then
+    PID=$(pgrep -f "run\.py" || true)
+    if [ -z "$PID" ]; then
+        PID=$(ss -lptn 'sport = :8050' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | head -n1 || true)
+    fi
+    if [ -n "$PID" ]; then
+        echo "Stopping Project Mnemosyne (PID: $PID)..."
+        kill -15 $PID 2>/dev/null || true
+        sleep 1
+        if kill -0 $PID 2>/dev/null; then
+            kill -9 $PID 2>/dev/null || true
+        fi
+        echo "Mnemosyne server stopped."
+    else
+        echo "Mnemosyne is not running."
+    fi
+    exit 0
+fi
+
+# Subcommand: status
+if [ "$1" = "status" ]; then
+    PID=$(pgrep -f "run\.py" || true)
+    if [ -z "$PID" ]; then
+        PID=$(ss -lptn 'sport = :8050' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | head -n1 || true)
+    fi
+    if [ -n "$PID" ]; then
+        echo "Project Mnemosyne: RUNNING (PID: $PID, http://localhost:8050)"
+    else
+        echo "Project Mnemosyne: STOPPED"
+    fi
+    exit 0
+fi
+
 echo "================================================================"
 echo "  Project Mnemosyne v2 — Personal Time Tracking Engine"
 echo "================================================================"
