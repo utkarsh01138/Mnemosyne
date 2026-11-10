@@ -53,6 +53,11 @@ def parse_args():
         action="store_true",
         help="Enable auto-reload on Python code edits (dev mode)"
     )
+    parser.add_argument(
+        "-o", "--open",
+        action="store_true",
+        help="Open default web browser automatically upon server startup"
+    )
     return parser.parse_args()
 
 if __name__ == "__main__":
@@ -81,6 +86,21 @@ if __name__ == "__main__":
     print(f"  Local Access:  http://localhost:{selected_port}")
     print(f"  LAN/Tailscale: http://<HAL-IP>:{selected_port}")
     print("=" * 64)
+
+    if args.open:
+        import threading
+        import time
+        import webbrowser
+
+        def _open_browser_tab(target_url: str):
+            time.sleep(0.8)
+            try:
+                webbrowser.open(target_url)
+            except Exception as e:
+                print(f"[!] Note: Could not auto-open browser: {e}")
+
+        browser_url = f"http://localhost:{selected_port}"
+        threading.Thread(target=_open_browser_tab, args=(browser_url,), daemon=True).start()
 
     if args.reload:
         uvicorn.run(
