@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Project Mnemosyne v2 Launcher (Linux/macOS)
-cd "$(dirname "$0")"
+cd "$(dirname "$(readlink -f "$0")")"
 
 # Subcommand: stop
 if [ "$1" = "stop" ]; then

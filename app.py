@@ -1878,11 +1878,14 @@ class GitAutoSaver:
                 return True, None
 
             # 5. Push to remote origin main
+            git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
             r_push = subprocess.run(
                 ["git", "push", "origin", "main"],
                 cwd=self.repo_dir,
                 capture_output=True,
-                text=True
+                text=True,
+                env=git_env,
+                timeout=30
             )
             if r_push.returncode != 0:
                 err_text = r_push.stderr.strip() or r_push.stdout.strip()
