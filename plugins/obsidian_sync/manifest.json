@@ -1,0 +1,18 @@
+{
+  "id": "obsidian_sync",
+  "name": "Obsidian Vault Sync",
+  "version": "1.0.0",
+  "description": "Direct one-click export of 48-block daily timeline logs and habit checklist updates into Obsidian 07_Journals daily notes.",
+  "author": "Utkarsh",
+  "default_enabled": true,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "vault_dir",
+      "type": "string",
+      "label": "Obsidian Vault Root Directory",
+      "description": "Absolute path to your local Obsidian vault root directory",
+      "placeholder": "/home/user/Obsidian Stuff/Notes"
+    }
+  ]
+}

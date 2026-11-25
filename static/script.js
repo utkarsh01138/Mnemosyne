@@ -1516,6 +1516,28 @@
             e.stopPropagation();
           }
         }, { passive: false });
+
+        if (day.headline) {
+          hlElem.addEventListener('mouseenter', (e) => {
+            const activeSlots = (day.blocks || []).filter(b => b.entry && b.entry.trim()).length;
+            const html = `
+              <div class="tooltip-meta-row">
+                <span>📰 Daily Narrative Headline</span>
+                <span>📅 ${day.date} (${day.weekday_short || ''})</span>
+              </div>
+              <div class="tooltip-entry-body" style="font-size: 13px; font-weight: 600; color: var(--text-primary); margin: 6px 0; line-height: 1.45;">
+                "${escapeHtml(day.headline)}"
+              </div>
+              <div style="font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 5px; margin-top: 6px;">
+                <span>Total Logged: <strong style="color:var(--accent-blue);">${day.total_hours.toFixed(1)}h</strong></span>
+                <span>Active Slots: <strong style="color:var(--text-normal);">${activeSlots}/48</strong></span>
+              </div>
+            `;
+            showAppTooltip(e.clientX, e.clientY, html);
+          });
+          hlElem.addEventListener('mousemove', (e) => moveAppTooltip(e.clientX, e.clientY));
+          hlElem.addEventListener('mouseleave', hideAppTooltip);
+        }
       }
       weeklyTableHeaderRow.appendChild(th);
     });
@@ -2618,10 +2640,104 @@
   }
 
   // ==========================================================================
-  // macOS Frosted Glass Wallpaper System
+  // macOS Frosted Glass Wallpaper System (with IndexedDB Persistent Storage)
   // ==========================================================================
+  const WP_DB_NAME = 'mnemosyne_wallpaper_db';
+  const WP_DB_VERSION = 1;
+  const WP_STORE = 'wallpapers';
+
+  function openWallpaperDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        return reject(new Error('IndexedDB not supported'));
+      }
+      const req = indexedDB.open(WP_DB_NAME, WP_DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(WP_STORE)) {
+          db.createObjectStore(WP_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function persistWallpaperData(dataUrl) {
+    // 1. Try IndexedDB (handles large multi-megabyte images without 5MB quota errors)
+    try {
+      const db = await openWallpaperDB();
+      const tx = db.transaction(WP_STORE, 'readwrite');
+      tx.objectStore(WP_STORE).put(dataUrl, 'active_wallpaper');
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      return true;
+    } catch (e) {
+      console.warn('IndexedDB write failed, falling back to localStorage:', e);
+    }
+
+    // 2. Fallback to localStorage
+    try {
+      localStorage.setItem('mnemosyne_wallpaper', dataUrl);
+      return true;
+    } catch (storageErr) {
+      console.warn('localStorage quota exceeded:', storageErr);
+      return false;
+    }
+  }
+
+  async function retrieveSavedWallpaper() {
+    // 1. Try IndexedDB
+    try {
+      const db = await openWallpaperDB();
+      const tx = db.transaction(WP_STORE, 'readonly');
+      const req = tx.objectStore(WP_STORE).get('active_wallpaper');
+      const result = await new Promise((resolve) => {
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+      if (result) return result;
+    } catch (e) {
+      // ignore
+    }
+
+    // 2. Try legacy localStorage
+    try {
+      const legacy = localStorage.getItem('mnemosyne_wallpaper');
+      if (legacy) {
+        persistWallpaperData(legacy);
+        return legacy;
+      }
+    } catch (e) {
+      // ignore
+    }
+    return null;
+  }
+
+  async function clearSavedWallpaper() {
+    try {
+      const db = await openWallpaperDB();
+      const tx = db.transaction(WP_STORE, 'readwrite');
+      tx.objectStore(WP_STORE).delete('active_wallpaper');
+    } catch (e) {}
+
+    try {
+      localStorage.removeItem('mnemosyne_wallpaper');
+    } catch (e) {}
+  }
+
   function applyWallpaper(dataUrl, blur = 20, opacity = 65) {
     document.body.classList.add('has-custom-wallpaper');
+    
+    // Set both direct inline style and CSS custom property for max cross-browser resilience
+    document.body.style.backgroundImage = `url("${dataUrl}")`;
+    document.body.style.backgroundSize = 'cover';
+    document.body.style.backgroundPosition = 'center center';
+    document.body.style.backgroundAttachment = 'fixed';
+    document.body.style.backgroundRepeat = 'no-repeat';
+
     document.documentElement.style.setProperty('--wallpaper-url', `url("${dataUrl}")`);
     document.documentElement.style.setProperty('--glass-blur', `${blur}px`);
     document.documentElement.style.setProperty('--glass-opacity', `${opacity / 100}`);
@@ -2630,50 +2746,125 @@
     if (blurVal) blurVal.textContent = `${blur}px`;
     if (wallpaperOpacitySlider) wallpaperOpacitySlider.value = opacity;
     if (opacityVal) opacityVal.textContent = `${opacity}%`;
-    if (wallpaperControls) wallpaperControls.classList.remove('hidden');
+    if (btnRemoveWallpaper) btnRemoveWallpaper.style.display = 'inline-block';
     if (wallpaperDropzoneTitle) wallpaperDropzoneTitle.textContent = 'Change background image';
   }
 
   function removeWallpaper() {
-    try {
-      localStorage.removeItem('mnemosyne_wallpaper');
-    } catch (e) {}
+    clearSavedWallpaper();
+
     document.body.classList.remove('has-custom-wallpaper');
+    document.body.style.backgroundImage = '';
+    document.body.style.backgroundSize = '';
+    document.body.style.backgroundPosition = '';
+    document.body.style.backgroundAttachment = '';
+    document.body.style.backgroundRepeat = '';
+
     document.documentElement.style.removeProperty('--wallpaper-url');
     document.documentElement.style.removeProperty('--glass-blur');
     document.documentElement.style.removeProperty('--glass-opacity');
 
-    if (wallpaperControls) wallpaperControls.classList.add('hidden');
-    if (wallpaperDropzoneTitle) wallpaperDropzoneTitle.textContent = 'Click to choose a background image';
+    if (btnRemoveWallpaper) btnRemoveWallpaper.style.display = 'none';
+    if (wallpaperDropzoneTitle) wallpaperDropzoneTitle.textContent = 'Click to choose or drop a background image';
     if (wallpaperFileInput) wallpaperFileInput.value = '';
     showToast('Wallpaper removed');
   }
 
-  function initWallpaper() {
-    const savedWallpaper = localStorage.getItem('mnemosyne_wallpaper');
-    const savedBlur = parseInt(localStorage.getItem('mnemosyne_wallpaper_blur') || '20', 10);
-    const savedOpacity = parseInt(localStorage.getItem('mnemosyne_wallpaper_opacity') || '65', 10);
-
-    if (savedWallpaper) {
-      applyWallpaper(savedWallpaper, savedBlur, savedOpacity);
+  function processWallpaperFile(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (PNG, JPG, WEBP)');
+      return;
     }
 
-    if (btnOpenWallpaper && wallpaperModal) {
-      btnOpenWallpaper.addEventListener('click', () => {
-        wallpaperModal.classList.remove('hidden');
+    const reader = new FileReader();
+    reader.onerror = () => showToast('Failed to read image file');
+    reader.onload = (ev) => {
+      const rawDataUrl = ev.target.result;
+      const img = new Image();
+      img.onerror = () => showToast('Failed to decode image');
+      img.onload = async () => {
+        const maxWidth = 1920;
+        const maxHeight = 1080;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth || height > maxHeight) {
+          const ratio = Math.min(maxWidth / width, maxHeight / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const currentBlur = parseInt(wallpaperBlurSlider ? wallpaperBlurSlider.value : '20', 10);
+        const currentOpacity = parseInt(wallpaperOpacitySlider ? wallpaperOpacitySlider.value : '65', 10);
+
+        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+        // Always apply immediately in-memory so user sees instant feedback
+        applyWallpaper(compressedDataUrl, currentBlur, currentOpacity);
+        showToast('✨ macOS Frosted Glass Wallpaper Applied!');
+
+        // Persist to IndexedDB / localStorage
+        await persistWallpaperData(compressedDataUrl);
+
+        // Reset file input so picking same file again triggers change
+        if (wallpaperFileInput) wallpaperFileInput.value = '';
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function initWallpaper() {
+    let savedBlur = 20;
+    let savedOpacity = 65;
+    try {
+      savedBlur = parseInt(localStorage.getItem('mnemosyne_wallpaper_blur') || '20', 10);
+      savedOpacity = parseInt(localStorage.getItem('mnemosyne_wallpaper_opacity') || '65', 10);
+    } catch (e) {}
+
+    // Synchronize slider UI immediately so blur and tint are always visible and accurate
+    if (wallpaperBlurSlider) wallpaperBlurSlider.value = savedBlur;
+    if (blurVal) blurVal.textContent = `${savedBlur}px`;
+    if (wallpaperOpacitySlider) wallpaperOpacitySlider.value = savedOpacity;
+    if (opacityVal) opacityVal.textContent = `${savedOpacity}%`;
+
+    // Apply baseline CSS glass variables
+    document.documentElement.style.setProperty('--glass-blur', `${savedBlur}px`);
+    document.documentElement.style.setProperty('--glass-opacity', `${savedOpacity / 100}`);
+
+    // Load saved wallpaper asynchronously from IndexedDB or localStorage
+    try {
+      const savedWallpaper = await retrieveSavedWallpaper();
+      if (savedWallpaper) {
+        applyWallpaper(savedWallpaper, savedBlur, savedOpacity);
+      } else {
+        if (btnRemoveWallpaper) btnRemoveWallpaper.style.display = 'none';
+      }
+    } catch (err) {
+      console.warn('Failed to load saved wallpaper:', err);
+    }
+
+    // Drag-and-drop on dropzone
+    const dropzone = document.querySelector('.wallpaper-dropzone');
+    if (dropzone) {
+      dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('drag-over');
       });
-    }
-
-    if (btnCloseWallpaper && wallpaperModal) {
-      btnCloseWallpaper.addEventListener('click', () => {
-        wallpaperModal.classList.add('hidden');
+      dropzone.addEventListener('dragleave', () => {
+        dropzone.classList.remove('drag-over');
       });
-    }
-
-    if (wallpaperModal) {
-      wallpaperModal.addEventListener('click', (e) => {
-        if (e.target === wallpaperModal) {
-          wallpaperModal.classList.add('hidden');
+      dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('drag-over');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          processWallpaperFile(e.dataTransfer.files[0]);
         }
       });
     }
@@ -2681,52 +2872,9 @@
     if (wallpaperFileInput) {
       wallpaperFileInput.addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          const rawDataUrl = ev.target.result;
-          const img = new Image();
-          img.onload = () => {
-            const maxWidth = 1920;
-            const maxHeight = 1080;
-            let width = img.width;
-            let height = img.height;
-
-            if (width > maxWidth || height > maxHeight) {
-              const ratio = Math.min(maxWidth / width, maxHeight / height);
-              width = Math.round(width * ratio);
-              height = Math.round(height * ratio);
-            }
-
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, width, height);
-
-            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-            try {
-              localStorage.setItem('mnemosyne_wallpaper', compressedDataUrl);
-              const currentBlur = parseInt(wallpaperBlurSlider ? wallpaperBlurSlider.value : '20', 10);
-              const currentOpacity = parseInt(wallpaperOpacitySlider ? wallpaperOpacitySlider.value : '65', 10);
-              applyWallpaper(compressedDataUrl, currentBlur, currentOpacity);
-              showToast('✨ macOS Frosted Glass Wallpaper Applied!');
-            } catch (storageErr) {
-              console.warn('Storage quota exceeded, trying lower quality:', storageErr);
-              try {
-                const lowerQualityUrl = canvas.toDataURL('image/jpeg', 0.65);
-                localStorage.setItem('mnemosyne_wallpaper', lowerQualityUrl);
-                applyWallpaper(lowerQualityUrl, 20, 65);
-                showToast('✨ Wallpaper Applied!');
-              } catch (err2) {
-                alert('Could not save wallpaper to local storage: image is too large for storage.');
-              }
-            }
-          };
-          img.src = rawDataUrl;
-        };
-        reader.readAsDataURL(file);
+        if (file) {
+          processWallpaperFile(file);
+        }
       });
     }
 
@@ -2735,7 +2883,7 @@
         const val = e.target.value;
         if (blurVal) blurVal.textContent = `${val}px`;
         document.documentElement.style.setProperty('--glass-blur', `${val}px`);
-        localStorage.setItem('mnemosyne_wallpaper_blur', val);
+        try { localStorage.setItem('mnemosyne_wallpaper_blur', val); } catch (err) {}
       });
     }
 
@@ -2744,7 +2892,7 @@
         const val = e.target.value;
         if (opacityVal) opacityVal.textContent = `${val}%`;
         document.documentElement.style.setProperty('--glass-opacity', `${val / 100}`);
-        localStorage.setItem('mnemosyne_wallpaper_opacity', val);
+        try { localStorage.setItem('mnemosyne_wallpaper_opacity', val); } catch (err) {}
       });
     }
 
@@ -3538,6 +3686,34 @@
         dailyHeadlineInput.blur();
       }
     });
+
+    const headlineCard = document.getElementById('daily-headline-card');
+    if (headlineCard) {
+      headlineCard.addEventListener('mouseenter', (e) => {
+        if (document.activeElement === dailyHeadlineInput) return;
+        const val = dailyHeadlineInput.value.trim();
+        if (!val) return;
+        const html = `
+          <div class="tooltip-meta-row">
+            <span>📰 Daily Narrative Headline</span>
+            <span>📅 ${currentDate}</span>
+          </div>
+          <div class="tooltip-entry-body" style="font-size: 13px; font-weight: 600; color: var(--text-primary); margin: 6px 0; line-height: 1.45;">
+            "${escapeHtml(val)}"
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); font-style: italic; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 4px; margin-top: 5px;">
+            Click input to edit · Auto-saves on blur or Enter
+          </div>
+        `;
+        showAppTooltip(e.clientX, e.clientY, html);
+      });
+      headlineCard.addEventListener('mousemove', (e) => {
+        if (document.activeElement !== dailyHeadlineInput) {
+          moveAppTooltip(e.clientX, e.clientY);
+        }
+      });
+      headlineCard.addEventListener('mouseleave', hideAppTooltip);
+    }
   }
 
   // ==========================================================================
@@ -4288,31 +4464,39 @@
   }
 
   function renderReleaseNotes(data) {
-    if (!releasesTimeline) return;
-    releasesTimeline.innerHTML = '';
-    const releases = data.releases || [];
+    const targets = [
+      releasesTimeline,
+      document.getElementById('releases-timeline-settings')
+    ].filter(Boolean);
 
-    releases.forEach((rel, idx) => {
-      const item = document.createElement('div');
-      item.className = `release-item ${idx === 0 ? 'is-current' : ''}`;
+    if (targets.length === 0) return;
 
-      const highlights = (rel.highlights || []).map(h => `<li>${escapeHtml(h)}</li>`).join('');
+    targets.forEach(container => {
+      container.innerHTML = '';
+      const releases = data.releases || [];
 
-      item.innerHTML = `
-        <div class="release-header">
-          <div class="release-title-row">
-            <span class="release-icon">${rel.icon || '✨'}</span>
-            <span class="release-name">v${escapeHtml(rel.version)} — ${escapeHtml(rel.codename)} <em style="font-size:11px; color:var(--text-muted); font-weight:normal;">(${escapeHtml(rel.sub_codename)})</em></span>
+      releases.forEach((rel, idx) => {
+        const item = document.createElement('div');
+        item.className = `release-item ${idx === 0 ? 'is-current' : ''}`;
+
+        const highlights = (rel.highlights || []).map(h => `<li>${escapeHtml(h)}</li>`).join('');
+
+        item.innerHTML = `
+          <div class="release-header">
+            <div class="release-title-row">
+              <span class="release-icon">${rel.icon || '✨'}</span>
+              <span class="release-name">v${escapeHtml(rel.version)} — ${escapeHtml(rel.codename)} <em style="font-size:11px; color:var(--text-muted); font-weight:normal;">(${escapeHtml(rel.sub_codename)})</em></span>
+            </div>
+            <span class="release-date">${escapeHtml(rel.date)}</span>
           </div>
-          <span class="release-date">${escapeHtml(rel.date)}</span>
-        </div>
-        <div class="release-muse-domain">🏛️ ${escapeHtml(rel.muse_domain)}</div>
-        <div class="release-summary">${escapeHtml(rel.summary)}</div>
-        <ul class="release-highlights-list">
-          ${highlights}
-        </ul>
-      `;
-      releasesTimeline.appendChild(item);
+          <div class="release-muse-domain">🏛️ ${escapeHtml(rel.muse_domain)}</div>
+          <div class="release-summary">${escapeHtml(rel.summary)}</div>
+          <ul class="release-highlights-list">
+            ${highlights}
+          </ul>
+        `;
+        container.appendChild(item);
+      });
     });
   }
 
@@ -4360,6 +4544,20 @@
     if (settingsModal) {
       settingsModal.addEventListener('click', (e) => {
         if (e.target === settingsModal) settingsModal.classList.add('hidden');
+      });
+
+      // Tab switching in Settings modal
+      const tabBtns = settingsModal.querySelectorAll('.settings-tab-btn');
+      tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetTab = btn.getAttribute('data-tab');
+          tabBtns.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+
+          settingsModal.querySelectorAll('.settings-pane').forEach(pane => {
+            pane.classList.toggle('active', pane.id === targetTab);
+          });
+        });
       });
     }
 
@@ -4476,6 +4674,230 @@
     } catch (e) {
       console.warn('Failed to load settings:', e);
     }
+
+    await loadPluginsList();
+    await loadReleaseNotes();
+  }
+
+  // ==========================================================================
+  // Dynamic Per-Plugin Settings & Manager
+  // ==========================================================================
+  const pluginConfigModal = document.getElementById('plugin-config-modal');
+  const btnClosePluginConfig = document.getElementById('btn-close-plugin-config');
+  const btnCancelPluginConfig = document.getElementById('btn-cancel-plugin-config');
+  const btnSavePluginConfig = document.getElementById('btn-save-plugin-config');
+  const pluginConfigTitle = document.getElementById('plugin-config-title');
+  const pluginConfigDesc = document.getElementById('plugin-config-desc');
+  const pluginConfigFields = document.getElementById('plugin-config-fields');
+
+  let activeConfiguringPlugin = null;
+  let installedPluginsCache = [];
+
+  function initPluginConfigModal() {
+    if (btnClosePluginConfig) {
+      btnClosePluginConfig.addEventListener('click', () => {
+        if (pluginConfigModal) pluginConfigModal.classList.add('hidden');
+      });
+    }
+
+    if (btnCancelPluginConfig) {
+      btnCancelPluginConfig.addEventListener('click', () => {
+        if (pluginConfigModal) pluginConfigModal.classList.add('hidden');
+      });
+    }
+
+    if (pluginConfigModal) {
+      pluginConfigModal.addEventListener('click', (e) => {
+        if (e.target === pluginConfigModal) pluginConfigModal.classList.add('hidden');
+      });
+    }
+
+    if (btnSavePluginConfig) {
+      btnSavePluginConfig.addEventListener('click', async () => {
+        if (!activeConfiguringPlugin) return;
+        const newSettings = {};
+
+        if (pluginConfigFields) {
+          pluginConfigFields.querySelectorAll('.config-field-val').forEach(el => {
+            const key = el.getAttribute('data-key');
+            const type = el.getAttribute('data-type');
+            if (!key) return;
+
+            if (type === 'boolean') {
+              newSettings[key] = el.checked;
+            } else if (type === 'number') {
+              newSettings[key] = el.value === '' ? 0 : Number(el.value);
+            } else {
+              newSettings[key] = el.value;
+            }
+          });
+        }
+
+        try {
+          const res = await fetch('/api/plugins/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              plugin_id: activeConfiguringPlugin.id,
+              settings: newSettings
+            })
+          });
+          const result = await res.json();
+          if (result.success) {
+            showToast(`⚙️ Settings saved for ${activeConfiguringPlugin.name}`);
+            if (activeConfiguringPlugin.id === 'obsidian_sync' && settingsObsidianPath && newSettings.vault_dir) {
+              settingsObsidianPath.value = newSettings.vault_dir;
+            }
+            if (pluginConfigModal) pluginConfigModal.classList.add('hidden');
+            await loadPluginsList();
+    await loadReleaseNotes();
+          } else {
+            showToast('Failed to save plugin settings: ' + (result.error || 'Unknown error'));
+          }
+        } catch (err) {
+          showToast('Network error saving plugin settings: ' + err.message);
+        }
+      });
+    }
+  }
+
+  function openPluginConfigModal(plugin) {
+    if (!plugin || !pluginConfigModal || !pluginConfigFields) return;
+    activeConfiguringPlugin = plugin;
+
+    if (pluginConfigTitle) {
+      pluginConfigTitle.textContent = `⚙️ ${plugin.name} Settings`;
+    }
+    if (pluginConfigDesc) {
+      pluginConfigDesc.textContent = plugin.description || 'Configure parameters for this extension';
+    }
+
+    const schema = plugin.settings_schema || [];
+    const current = plugin.settings || {};
+
+    if (schema.length === 0) {
+      pluginConfigFields.innerHTML = '<p class="empty-state-text" style="color:var(--text-muted); font-size:12px;">This plugin does not require any additional configuration parameters.</p>';
+    } else {
+      pluginConfigFields.innerHTML = schema.map(field => {
+        const key = field.key;
+        const label = field.label || key;
+        const desc = field.description ? `<p class="config-field-desc">${field.description}</p>` : '';
+        const val = current[key] !== undefined ? current[key] : (field.default !== undefined ? field.default : '');
+
+        if (field.type === 'boolean') {
+          return `
+            <div class="config-field-checkbox-row">
+              <div class="config-field-checkbox-label">
+                <span>${label}</span>
+                ${desc}
+              </div>
+              <label class="settings-toggle-label">
+                <input type="checkbox" class="config-field-val" data-key="${key}" data-type="boolean" ${val ? 'checked' : ''}>
+                <span class="toggle-switch"></span>
+              </label>
+            </div>
+          `;
+        } else if (field.type === 'select' || (Array.isArray(field.options) && field.options.length > 0)) {
+          const options = field.options || [];
+          return `
+            <div class="config-field-group">
+              <label class="config-field-label">${label}</label>
+              ${desc}
+              <select class="config-field-select config-field-val" data-key="${key}" data-type="select">
+                ${options.map(opt => `<option value="${opt}" ${String(opt) === String(val) ? 'selected' : ''}>${opt}</option>`).join('')}
+              </select>
+            </div>
+          `;
+        } else if (field.type === 'number') {
+          return `
+            <div class="config-field-group">
+              <label class="config-field-label">${label}</label>
+              ${desc}
+              <input type="number" step="any" class="config-field-input config-field-val" data-key="${key}" data-type="number" value="${val}" placeholder="${field.placeholder || ''}">
+            </div>
+          `;
+        } else {
+          return `
+            <div class="config-field-group">
+              <label class="config-field-label">${label}</label>
+              ${desc}
+              <input type="text" class="config-field-input config-field-val" data-key="${key}" data-type="string" value="${val ? String(val).replace(/"/g, '&quot;') : ''}" placeholder="${field.placeholder || ''}" autocomplete="off" spellcheck="false">
+            </div>
+          `;
+        }
+      }).join('');
+    }
+
+    pluginConfigModal.classList.remove('hidden');
+  }
+
+  async function loadPluginsList() {
+    const container = document.getElementById('settings-plugins-list');
+    if (!container) return;
+    try {
+      const res = await fetch('/api/plugins');
+      if (!res.ok) return;
+      const data = await res.json();
+      const plugins = data.plugins || [];
+      installedPluginsCache = plugins;
+
+      if (plugins.length === 0) {
+        container.innerHTML = '<p class="empty-state-text" style="color:var(--text-muted); font-size:12px;">No plugins detected in <code>plugins/</code>.</p>';
+        return;
+      }
+      container.innerHTML = plugins.map(p => {
+        const hasSchema = Array.isArray(p.settings_schema) && p.settings_schema.length > 0;
+        return `
+          <div class="plugin-card" data-plugin-id="${p.id}">
+            <div class="plugin-card-header">
+              <div class="plugin-info">
+                <span class="plugin-title">📦 ${p.name} <span class="plugin-version">v${p.version}</span></span>
+                <p class="plugin-desc">${p.description || ''}</p>
+              </div>
+              <div class="plugin-actions">
+                ${hasSchema ? `<button type="button" class="btn-plugin-settings" data-plugin-id="${p.id}">⚙️ Configure</button>` : ''}
+                <label class="settings-toggle-label" title="${p.enabled ? 'Click to disable' : 'Click to enable'}">
+                  <input type="checkbox" class="plugin-toggle-checkbox" data-plugin-id="${p.id}" ${p.enabled ? 'checked' : ''}>
+                  <span class="toggle-switch"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.btn-plugin-settings').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const pid = e.currentTarget.getAttribute('data-plugin-id');
+          const plugin = installedPluginsCache.find(p => p.id === pid);
+          if (plugin) {
+            openPluginConfigModal(plugin);
+          }
+        });
+      });
+
+      container.querySelectorAll('.plugin-toggle-checkbox').forEach(cb => {
+        cb.addEventListener('change', async (e) => {
+          const pid = e.target.getAttribute('data-plugin-id');
+          const isEnabled = e.target.checked;
+          try {
+            await fetch('/api/plugins/toggle', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ plugin_id: pid, enabled: isEnabled })
+            });
+            showToast(`${isEnabled ? 'Enabled' : 'Disabled'} ${pid}`);
+            if (pid === 'obsidian_sync' && settingsObsidianEnabled) {
+              settingsObsidianEnabled.checked = isEnabled;
+            }
+          } catch (err) {
+            showToast('Failed to toggle plugin: ' + err.message);
+          }
+        });
+      });
+    } catch (e) {
+      console.warn('Failed to load plugins list:', e);
+    }
   }
 
   // --- Initializer ---
@@ -4500,6 +4922,7 @@
     initReleaseNotesAndAbout();
     initAnalyticsTooltips();
     initSettingsModal();
+    initPluginConfigModal();
     await loadCategories();
 
     const urlParams = new URLSearchParams(window.location.search);

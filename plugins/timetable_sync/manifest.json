@@ -1,0 +1,44 @@
+{
+  "id": "timetable_sync",
+  "name": "Timetable & Calendar Sync",
+  "version": "1.0.0",
+  "description": "Ingests university and work schedules from standard .ics iCalendar feeds or files into Mnemosyne's 48-block recurring timetable template.",
+  "author": "Utkarsh",
+  "default_enabled": true,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "ics_url",
+      "type": "string",
+      "label": "Calendar Feed URL (.ics)",
+      "description": "Direct .ics URL from Google Calendar, Outlook, Canvas, Blackboard, or University portal",
+      "placeholder": "https://calendar.google.com/calendar/ical/.../basic.ics"
+    },
+    {
+      "key": "ics_file_path",
+      "type": "string",
+      "label": "Local .ics File Path",
+      "description": "Path to a local exported .ics file on disk (Windows, Mac, or Linux)",
+      "placeholder": "e.g. C:\\Users\\Name\\timetable.ics or ~/schedule.ics"
+    },
+    {
+      "key": "default_tag",
+      "type": "string",
+      "label": "Default Tag to Append",
+      "description": "Tag automatically appended to imported blocks (e.g. #study or #work)",
+      "default": "#study",
+      "placeholder": "#study"
+    },
+    {
+      "key": "sync_mode",
+      "type": "select",
+      "label": "Sync Merge Strategy",
+      "description": "Whether to merge incoming events with existing timetable blocks or replace them",
+      "options": [
+        "merge",
+        "replace"
+      ],
+      "default": "merge"
+    }
+  ]
+}

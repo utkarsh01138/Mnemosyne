@@ -36,6 +36,22 @@ if [ "$1" = "status" ]; then
     exit 0
 fi
 
+# Subcommand: setup / install
+if [ "$1" = "setup" ] || [ "$1" = "install" ]; then
+    if [ -f "venv/bin/python" ]; then
+        PYTHON_BIN="venv/bin/python"
+    elif [ -f ".venv/bin/python" ]; then
+        PYTHON_BIN=".venv/bin/python"
+    elif command -v python3 &>/dev/null; then
+        PYTHON_BIN="python3"
+    else
+        PYTHON_BIN="python"
+    fi
+    shift
+    $PYTHON_BIN setup.py "$@"
+    exit 0
+fi
+
 echo "================================================================"
 echo "  Project Mnemosyne v2 — Personal Time Tracking Engine"
 echo "================================================================"

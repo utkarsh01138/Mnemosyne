@@ -15,5 +15,17 @@ data/
 .env
 .env.*
 
+# Private & Personal Plugins
+plugins/custom/
+plugins/personal/
+plugins/local/
+plugins/*_personal/
+plugins/*_local/
+plugins/personal_*.py
+plugins/local_*.py
+
 # Generated Static Caches
 static/heatmap.png
+backups/
+*.zip
+

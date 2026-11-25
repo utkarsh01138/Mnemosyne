@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 # Configure Matplotlib cache directory in temp directory
 os.environ.setdefault("MPLCONFIGDIR", os.path.join(tempfile.gettempdir(), "mnemosyne_mpl"))
@@ -25,6 +25,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from plugins.manager import PluginManager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -104,10 +106,26 @@ def load_config() -> dict:
             with open(CONFIG_FILE, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
+                    # Ensure plugin keys exist
+                    if "enabled_plugins" not in data:
+                        enabled = []
+                        if data.get("obsidian_sync_enabled", False):
+                            enabled.append("obsidian_sync")
+                        if data.get("git_sync_enabled", False):
+                            enabled.append("git_sync")
+                        data["enabled_plugins"] = enabled
+                    if "plugin_settings" not in data:
+                        data["plugin_settings"] = {}
                     return data
         except Exception as e:
             print(f"Warning: could not read {CONFIG_FILE}: {e}")
-    return {"obsidian_vault_dir": "", "obsidian_sync_enabled": False, "git_sync_enabled": False}
+    return {
+        "obsidian_vault_dir": "",
+        "obsidian_sync_enabled": False,
+        "git_sync_enabled": False,
+        "enabled_plugins": ["obsidian_sync"],
+        "plugin_settings": {}
+    }
 
 
 def save_config(cfg: dict):
@@ -1774,127 +1792,9 @@ class DataEngine:
         }
 
 
-# --- Debounced Background Git Auto-Save Worker ---
-class GitAutoSaver:
-    def __init__(self, repo_dir: str, debounce_seconds: float = 5.0):
-        self.repo_dir = repo_dir
-        self.debounce_seconds = debounce_seconds
-        self._timer_task: Optional[asyncio.Task] = None
-        self._lock = asyncio.Lock()
-        self.status = "disabled" if not load_config().get("git_sync_enabled", False) else "idle"
-        self.last_sync_time: Optional[str] = None
-        self.last_error: Optional[str] = None
-
-    def schedule_sync(self):
-        cfg = load_config()
-        if not cfg.get("git_sync_enabled", False):
-            self.status = "disabled"
-            return
-        self.status = "pending"
-        try:
-            loop = asyncio.get_running_loop()
-            if self._timer_task and not self._timer_task.done():
-                self._timer_task.cancel()
-            self._timer_task = loop.create_task(self._debounced_wait_and_sync())
-        except RuntimeError:
-            pass
-
-    async def _debounced_wait_and_sync(self):
-        try:
-            await asyncio.sleep(self.debounce_seconds)
-            await self._execute_git_sync()
-        except asyncio.CancelledError:
-            pass
-
-    async def _execute_git_sync(self):
-        cfg = load_config()
-        if not cfg.get("git_sync_enabled", False):
-            self.status = "disabled"
-            return
-        async with self._lock:
-            self.status = "syncing"
-            success, err_msg = await asyncio.to_thread(self._sync_git_worker)
-            if success:
-                self.status = "synced"
-                self.last_sync_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                self.last_error = None
-            else:
-                self.status = "error"
-                self.last_error = err_msg or "Git sync error"
-
-    def _sync_git_worker(self) -> Tuple[bool, Optional[str]]:
-        """Synchronous Git sync execution run inside background thread pool."""
-        cfg = load_config()
-        if not cfg.get("git_sync_enabled", False):
-            return True, None
-        try:
-            # 1. Stage all tracked and modified data files in data/
-            r_add = subprocess.run(
-                ["git", "add", "-A"],
-                cwd=self.repo_dir,
-                capture_output=True,
-                text=True
-            )
-            if r_add.returncode != 0:
-                return False, f"Git add error: {r_add.stderr.strip() or r_add.stdout.strip()}"
-
-            # 2. Check for staged changes
-            r_diff = subprocess.run(
-                ["git", "diff", "--cached", "--quiet"],
-                cwd=self.repo_dir
-            )
-            if r_diff.returncode == 0:
-                # Nothing new to commit, check if local commits exist that need push
-                r_status = subprocess.run(
-                    ["git", "status", "-sb"],
-                    cwd=self.repo_dir,
-                    capture_output=True,
-                    text=True
-                )
-                if "ahead" not in r_status.stdout:
-                    return True, None
-
-            else:
-                # 3. Commit staged changes
-                timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                commit_msg = f"Auto-save: {timestamp}"
-                r_commit = subprocess.run(
-                    ["git", "commit", "-m", commit_msg],
-                    cwd=self.repo_dir,
-                    capture_output=True,
-                    text=True
-                )
-                if r_commit.returncode != 0:
-                    return False, f"Git commit error: {r_commit.stderr.strip() or r_commit.stdout.strip()}"
-
-            # 4. Check if remote origin exists before pushing
-            r_remote = subprocess.run(
-                ["git", "remote"],
-                cwd=self.repo_dir,
-                capture_output=True,
-                text=True
-            )
-            if "origin" not in r_remote.stdout:
-                return True, None
-
-            # 5. Push to remote origin main
-            git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-            r_push = subprocess.run(
-                ["git", "push", "origin", "main"],
-                cwd=self.repo_dir,
-                capture_output=True,
-                text=True,
-                env=git_env,
-                timeout=30
-            )
-            if r_push.returncode != 0:
-                err_text = r_push.stderr.strip() or r_push.stdout.strip()
-                return False, f"Git push error: {err_text}"
-
-            return True, None
-
-        except Exception as e:
-            return False, f"Sync exception: {str(e)}"
+# --- Git Auto-Save Worker (Delegated to modular plugins/git_sync/) ---
+# Implementation moved to plugins/git_sync/plugin.py
+# Proxy definition instantiated after plugin_manager below.
 
 
 # --- Debounced Seaborn Heatmap Generator ---
@@ -2239,6 +2139,13 @@ async def lifespan(app: FastAPI):
     if not os.path.exists(HEATMAP_PATH) and not data_engine.df.empty:
         asyncio.create_task(heatmap_gen.render())
     yield
+    # Trigger plugin shutdown handlers
+    for inst in plugin_manager.active_instances.values():
+        if hasattr(inst, "on_shutdown") and callable(inst.on_shutdown):
+            try:
+                inst.on_shutdown()
+            except Exception:
+                pass
 
 # --- FastAPI Application ---
 app = FastAPI(title="Project Mnemosyne v2", version="2.0.0", lifespan=lifespan)
@@ -2253,8 +2160,45 @@ app.add_middleware(
 )
 
 data_engine = DataEngine(CSV_PATH)
-git_saver = GitAutoSaver(DATA_DIR, debounce_seconds=5.0)
 heatmap_gen = HeatmapGenerator(data_engine, HEATMAP_PATH, debounce_seconds=2.0)
+
+# Initialize Plugin System
+plugin_manager = PluginManager(os.path.join(BASE_DIR, "plugins"), CONFIG_FILE)
+plugin_manager.initialize(app, data_engine)
+
+class GitSaverProxy:
+    """Backwards-compatible proxy routing to active git_sync plugin instance."""
+    @property
+    def plugin(self):
+        return plugin_manager.active_instances.get("git_sync")
+
+    @property
+    def status(self):
+        p = self.plugin
+        return p.status if p else ("idle" if load_config().get("git_sync_enabled", False) else "disabled")
+
+    @property
+    def last_sync_time(self):
+        p = self.plugin
+        return p.last_sync_time if p else None
+
+    @property
+    def last_error(self):
+        p = self.plugin
+        return p.last_error if p else None
+
+    def schedule_sync(self):
+        p = self.plugin
+        if p and hasattr(p, "schedule_sync"):
+            p.schedule_sync()
+
+    async def execute_git_sync(self):
+        p = self.plugin
+        if p and hasattr(p, "execute_sync_now"):
+            return await p.execute_sync_now()
+        return False, "Git sync plugin is not active"
+
+git_saver = GitSaverProxy()
 
 # Mount static folder
 os.makedirs(STATIC_DIR, exist_ok=True)
@@ -2305,196 +2249,17 @@ class ObsidianSyncRequest(BaseModel):
 
 
 def sync_to_obsidian(date_str: str, engine: DataEngine) -> dict:
+    """Delegates to the Obsidian Vault Sync plugin for backwards compatibility."""
+    from plugins.obsidian_sync.plugin import perform_sync
     cfg = load_config()
+    vault_dir = cfg.get("obsidian_vault_dir") or cfg.get("plugin_settings", {}).get("obsidian_sync", {}).get("vault_dir", "")
     if not cfg.get("obsidian_sync_enabled", False):
         return {
             "success": False,
             "disabled": True,
             "message": "Obsidian sync is currently disabled in Settings (⚙️)."
         }
-    
-    vault_dir = cfg.get("obsidian_vault_dir", "").strip()
-    if not vault_dir or not os.path.isdir(vault_dir):
-        return {
-            "success": False,
-            "disabled": True,
-            "message": f"Obsidian vault directory '{vault_dir}' not found. Please verify the path in Settings (⚙️)."
-        }
-
-    try:
-        dt = datetime.date.fromisoformat(date_str)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid date format, expected YYYY-MM-DD")
-
-    journals_dir = os.path.join(vault_dir, "07_Journals")
-    if not os.path.exists(journals_dir):
-        os.makedirs(journals_dir, exist_ok=True)
-
-    filename = get_obsidian_journal_filename(dt)
-    target_path = os.path.join(journals_dir, filename)
-
-    blocks = engine.get_blocks_for_date(date_str)
-    filled_blocks = [b for b in blocks if b["entry"] and b["entry"].strip()]
-    total_hours = len(filled_blocks) * 0.5
-    coverage_pct = round((total_hours / 24.0) * 100, 1)
-
-    cat_counts = collections.defaultdict(int)
-    for b in filled_blocks:
-        cat_counts[b["primary_category_code"]] += 1
-    
-    sleep_h = cat_counts.get(0, 0) * 0.5
-    study_h = (cat_counts.get(1, 0) + cat_counts.get(2, 0)) * 0.5
-    proj_h = cat_counts.get(3, 0) * 0.5
-    exercise_h = cat_counts.get(4, 0) * 0.5
-
-    tag_counts = collections.defaultdict(int)
-    for b in filled_blocks:
-        for t in b.get("all_tags", []):
-            tag_counts[t] += 1
-    
-    coursework_bullets = []
-    course_tags = ["csd1001", "mat1003", "ece1001", "phy1011", "soe4801", "sns1001", "projects", "coding"]
-    for ct in course_tags:
-        if ct in tag_counts:
-            coursework_bullets.append(f"- **#{ct}**: {tag_counts[ct] * 0.5:.1f}h")
-    
-    for t, cnt in sorted(tag_counts.items(), key=lambda x: -x[1]):
-        if t not in course_tags and cnt * 0.5 >= 1.0:
-            coursework_bullets.append(f"- **#{t}**: {cnt * 0.5:.1f}h")
-
-    headlines = load_headlines()
-    headline = headlines.get(date_str, "").strip()
-
-    table_lines = ["| Time | Activity | Category |", "| :--- | :--- | :--- |"]
-    for b in blocks:
-        entry_txt = b["entry"].strip()
-        if entry_txt:
-            cat_name = CATEGORY_INFO.get(b["primary_category_code"], {}).get("name", "Other")
-            table_lines.append(f"| {b['time_label']} | {entry_txt} | {cat_name} |")
-        else:
-            table_lines.append(f"| {b['time_label']} | *Unfilled* | — |")
-    table_str = "\n".join(table_lines)
-
-    course_str = "\n".join(coursework_bullets) if coursework_bullets else "- *No specific academic course tags logged today*"
-
-    log_section = f"""### ⏳ Mnemosyne Log
-
-> [!info] **Daily Overview — {date_str}**
-> **Headline:** {headline if headline else "*No headline recorded*"}
-> **Logged Time:** {total_hours:.1f}h / 24.0h ({coverage_pct}%) · **Sleep:** {sleep_h:.1f}h · **Study & Academics:** {study_h:.1f}h · **Projects:** {proj_h:.1f}h · **Exercise:** {exercise_h:.1f}h
-
-#### 📚 Coursework & Focus Log
-{course_str}
-
-<details>
-<summary><b>⏱️ View 48-Block Timeline Matrix ({total_hours:.1f}h logged)</b></summary>
-
-{table_str}
-
-</details>
-"""
-
-    created_new = False
-    checked_habit = False
-
-    if os.path.exists(target_path):
-        with open(target_path, "r", encoding="utf-8") as f:
-            content = f.read()
-
-        if "- [ ] [[Project Mnemosyne|Mnemosyne]]" in content:
-            content = content.replace("- [ ] [[Project Mnemosyne|Mnemosyne]]", "- [x] [[Project Mnemosyne|Mnemosyne]]")
-            checked_habit = True
-        elif "- [x] [[Project Mnemosyne|Mnemosyne]]" in content:
-            checked_habit = True
-
-        if "### ⏳ Mnemosyne Log" in content:
-            content = re.sub(
-                r'### ⏳ Mnemosyne Log.*?(?=\n### |\Z)',
-                log_section.strip() + "\n\n",
-                content,
-                flags=re.DOTALL
-            )
-        else:
-            insert_anchor = "### 🔗 Tags & Related Topics"
-            if insert_anchor in content:
-                content = content.replace(insert_anchor, log_section.strip() + "\n\n---\n\n" + insert_anchor)
-            elif "### ✅ Vault Tasks" in content:
-                content = content.replace("### ✅ Vault Tasks", log_section.strip() + "\n\n---\n\n### ✅ Vault Tasks")
-            else:
-                content = content.rstrip() + "\n\n---\n\n" + log_section.strip() + "\n"
-
-        with open(target_path, "w", encoding="utf-8") as f:
-            f.write(content)
-    else:
-        created_new = True
-        checked_habit = True
-        now_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        day = dt.day
-        if 11 <= (day % 100) <= 13:
-            sfx = "th"
-        else:
-            sfx = {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
-        title_str = f"{dt.strftime('%Y.%m.%d')}, {dt.strftime('%a')}, {dt.strftime('%B')} {day}{sfx}"
-        full_content = f"""---
-created: {now_ts}
-modified: {now_ts}
----
-
-# {title_str}
-
-> [!quote] ## 📝 Journal
-> 
-
----
-
-### ⚡ To-do
-
-- [ ] 
-
----
-
-### 📅 Dailies
-
-- [ ] Duolingo
-- [x] [[Project Mnemosyne|Mnemosyne]]
-- [ ] Obi Journal
-- [ ] Exercise
-- [ ] Touch Grass
-- [ ] NYT Wordle
-- [ ] NYT Mini
-
----
-
-{log_section.strip()}
-
----
-
-### 🔗 Tags & Related Topics
-
-- [[Journal Template]]
-
----
-
-### ✅ Vault Tasks
-
-```tasks
-not done
-due on or before {date_str}
-```
-"""
-        with open(target_path, "w", encoding="utf-8") as f:
-            f.write(full_content)
-
-    return {
-        "success": True,
-        "created_new": created_new,
-        "file_path": target_path,
-        "file_name": filename,
-        "checked_habit": checked_habit,
-        "date": date_str,
-        "total_hours": total_hours,
-        "coverage_pct": coverage_pct
-    }
+    return perform_sync(date_str, engine, vault_dir, DATA_DIR)
 
 
 # --- API Routes ---
@@ -2522,6 +2287,10 @@ async def upsert_blocks(payload: BatchUpdateRequest):
     # Trigger debounced background tasks
     git_saver.schedule_sync()
     heatmap_gen.schedule_render()
+
+    # Dispatch save hook to active plugins
+    for u in updated:
+        plugin_manager.dispatch_on_block_save(payload.date, u["block_index"], u["entry"], u["primary_category_code"])
 
     return {
         "status": "success",
@@ -2872,10 +2641,28 @@ def get_chronobiology_endpoint(
     d = days if days is not None and 0 <= days <= 365 else 30
     return data_engine.get_chronobiology(days=d, reference_date=ref_date)
 
-@app.post("/api/export/obsidian")
-async def export_obsidian_endpoint(payload: ObsidianSyncRequest):
-    result = sync_to_obsidian(payload.date, data_engine)
-    return result
+# --- Plugin Management Routes ---
+class PluginToggleRequest(BaseModel):
+    plugin_id: str
+    enabled: bool
+
+class PluginSettingsRequest(BaseModel):
+    plugin_id: str
+    settings: Dict[str, Any]
+
+@app.get("/api/plugins")
+def get_plugins_endpoint():
+    return {"plugins": plugin_manager.get_plugin_list()}
+
+@app.post("/api/plugins/toggle")
+def toggle_plugin_endpoint(payload: PluginToggleRequest):
+    success = plugin_manager.toggle_plugin(payload.plugin_id, payload.enabled)
+    return {"success": success, "plugin_id": payload.plugin_id, "enabled": payload.enabled}
+
+@app.post("/api/plugins/settings")
+def save_plugin_settings_endpoint(payload: PluginSettingsRequest):
+    success = plugin_manager.save_plugin_settings(payload.plugin_id, payload.settings)
+    return {"success": success, "plugin_id": payload.plugin_id, "settings": payload.settings}
 
 class SettingsRequest(BaseModel):
     obsidian_vault_dir: str = ""
@@ -2886,6 +2673,8 @@ class SettingsRequest(BaseModel):
 def get_settings_endpoint():
     cfg = load_config()
     vault_dir = cfg.get("obsidian_vault_dir", "").strip()
+    if not vault_dir:
+        vault_dir = cfg.get("plugin_settings", {}).get("obsidian_sync", {}).get("vault_dir", "").strip()
     vault_exists = bool(vault_dir and os.path.isdir(vault_dir))
 
     total_records = len(data_engine.df) if (data_engine and hasattr(data_engine, "df")) else 0
@@ -2913,6 +2702,11 @@ def save_settings_endpoint(payload: SettingsRequest):
     current["obsidian_sync_enabled"] = bool(payload.obsidian_sync_enabled)
     current["git_sync_enabled"] = bool(payload.git_sync_enabled)
     save_config(current)
+
+    # Synchronize with plugin manager state
+    plugin_manager.toggle_plugin("obsidian_sync", payload.obsidian_sync_enabled)
+    plugin_manager.save_plugin_settings("obsidian_sync", {"vault_dir": payload.obsidian_vault_dir.strip()})
+    plugin_manager.toggle_plugin("git_sync", payload.git_sync_enabled)
 
     vault_dir = current["obsidian_vault_dir"]
     vault_exists = bool(vault_dir and os.path.isdir(vault_dir))

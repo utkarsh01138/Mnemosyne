@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=4.3">
+  <link rel="stylesheet" href="/static/style.css?v=5.3">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -30,26 +30,6 @@
       </div>
     </div>
 
-    <!-- Date Navigation -->
-    <div class="date-navigator">
-      <button id="btn-prev-day" class="nav-btn" title="Previous Day">
-        <span class="icon">◀</span><span class="nav-label"> Yesterday</span>
-      </button>
-      <div class="date-picker-wrap">
-        <input type="date" id="date-input" aria-label="Selected Date">
-        <span id="date-weekday-label" class="weekday-label">Monday</span>
-      </div>
-      <button id="btn-today" class="nav-btn today-btn" title="Jump to Today (Hotkey: t)">
-        Today
-      </button>
-      <button id="btn-now" class="nav-btn now-btn" title="Jump to Current 30-min Block (Hotkey: n)">
-        <span class="icon">⏱️</span> Now
-      </button>
-      <button id="btn-next-day" class="nav-btn" title="Next Day">
-        <span class="nav-label">Next Day </span><span class="icon">▶</span>
-      </button>
-    </div>
-
     <!-- System Status Badges & Tools -->
     <div class="header-actions">
       <!-- Mobile Select Mode Toggle -->
@@ -57,19 +37,6 @@
         <span class="toggle-indicator"></span>
         <span class="btn-label">Select Mode</span>
       </button>
-
-      <!-- Theme Selector Dropdown -->
-      <div class="theme-picker-wrap" title="Switch Color Theme">
-        <span class="theme-icon" aria-hidden="true">🎨</span>
-        <select id="theme-select" class="theme-select" aria-label="Select Color Theme">
-          <option value="tokyo-night">Tokyo Night Dark</option>
-          <option value="ayu-dark">Ayu Dark</option>
-          <option value="abyss">Abyss</option>
-          <option value="black-ocean">Black Ocean</option>
-          <option value="github-dark">GitHub Dark Default</option>
-          <option value="catppuccin">Catppuccin Mocha</option>
-        </select>
-      </div>
 
       <!-- Analytics Search Modal Trigger -->
       <button id="btn-open-analytics" class="tool-btn" title="Search & Query Engine (Hotkey: /)">
@@ -81,12 +48,6 @@
       <button id="btn-open-shortcuts" class="tool-btn" title="Keyboard Shortcuts Reference (Hotkey: ?)">
         <span class="icon">⌨️</span>
         <span class="btn-label">Shortcuts</span>
-      </button>
-
-      <!-- Custom Wallpaper Trigger -->
-      <button id="btn-open-wallpaper" class="tool-btn" title="Set Custom Wallpaper & macOS Frosted Glass">
-        <span class="icon">🖼️</span>
-        <span class="btn-label">Wallpaper</span>
       </button>
 
       <!-- Tag Directory Trigger -->
@@ -107,8 +68,8 @@
         <span class="btn-label">Obsidian</span>
       </button>
 
-      <!-- Settings & Integrations Trigger -->
-      <button id="btn-open-settings" class="tool-btn" title="System Settings & Integrations (Obsidian, Data, Sync)">
+      <!-- Settings & Preferences Trigger -->
+      <button id="btn-open-settings" class="tool-btn" title="Preferences, Appearance, Themes, Plugins & Storage">
         <span class="icon">⚙️</span>
         <span class="btn-label">Settings</span>
       </button>
@@ -158,6 +119,24 @@
   <main class="app-layout">
     <!-- Left Column: Daily 48-Block Timeline -->
     <section class="timeline-column" id="timeline-container">
+      <!-- Compact Day Selector & Date Navigation Bar -->
+      <div class="timeline-date-bar" id="timeline-date-bar">
+        <button id="btn-prev-day" class="nav-btn nav-btn-compact" title="Previous Day (Hotkey: h / Left Arrow)">
+          <span class="icon">◀</span>
+        </button>
+        <div class="date-picker-wrap compact-picker">
+          <input type="date" id="date-input" aria-label="Selected Date">
+          <span id="date-weekday-label" class="weekday-label">Monday</span>
+        </div>
+        <div class="date-quick-jumps">
+          <button id="btn-today" class="nav-btn today-btn small-nav" title="Jump to Today (Hotkey: t)">Today</button>
+          <button id="btn-now" class="nav-btn now-btn small-nav" title="Jump to Current 30-min Block (Hotkey: n)">⏱️ Now</button>
+        </div>
+        <button id="btn-next-day" class="nav-btn nav-btn-compact" title="Next Day (Hotkey: l / Right Arrow)">
+          <span class="icon">▶</span>
+        </button>
+      </div>
+
       <div class="column-header">
         <div class="col-title-wrap">
           <h2>Daily Timeline</h2>
@@ -760,54 +739,6 @@
     </div>
   </div>
 
-  <!-- Wallpaper & Glass Customizer Modal -->
-  <div id="wallpaper-modal" class="modal-backdrop hidden">
-    <div class="modal-card wallpaper-modal-card">
-      <div class="modal-header">
-        <div class="modal-title">
-          <h3>Custom Wallpaper & Frosted Glass</h3>
-          <p>Personalize your workspace with macOS-style frosted glass</p>
-        </div>
-        <button id="btn-close-wallpaper" class="modal-close-btn">&times;</button>
-      </div>
-
-      <div class="modal-body">
-        <div class="wallpaper-settings-grid">
-          <div class="wallpaper-upload-section">
-            <label class="wallpaper-dropzone" for="wallpaper-file-input">
-              <span class="dropzone-icon">🖼️</span>
-              <strong id="wallpaper-dropzone-title">Click to choose a background image</strong>
-              <span class="dropzone-hint">Supports PNG, JPG, WEBP. Saved locally in browser memory.</span>
-            </label>
-            <input type="file" id="wallpaper-file-input" accept="image/*" class="hidden-file-input">
-          </div>
-
-          <div id="wallpaper-controls" class="wallpaper-controls hidden">
-            <div class="control-row">
-              <div class="control-label-row">
-                <label for="wallpaper-blur-slider">Frosted Glass Blur</label>
-                <span id="blur-val" class="slider-val">20px</span>
-              </div>
-              <input type="range" id="wallpaper-blur-slider" min="0" max="40" value="20" class="glass-slider">
-            </div>
-
-            <div class="control-row">
-              <div class="control-label-row">
-                <label for="wallpaper-opacity-slider">Glass Panel Tint</label>
-                <span id="opacity-val" class="slider-val">65%</span>
-              </div>
-              <input type="range" id="wallpaper-opacity-slider" min="20" max="95" value="65" class="glass-slider">
-            </div>
-
-            <div class="wallpaper-action-buttons">
-              <button id="btn-remove-wallpaper" class="batch-btn cancel-btn">Remove Wallpaper</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Tag Directory & Category Folders Modal -->
   <div id="tag-directory-modal" class="modal-backdrop hidden">
     <div class="modal-card tag-directory-card">
@@ -1027,83 +958,232 @@
     </div>
   </div>
 
-  <!-- Settings & Integrations Modal -->
+  <!-- Settings & Preferences Multi-Pane Modal (v2.4 Calliope) -->
   <div id="settings-modal" class="modal-backdrop hidden">
     <div class="modal-card settings-modal-card">
       <div class="modal-header">
         <div class="modal-title">
-          <h3>⚙️ System Settings & Data Architecture</h3>
-          <p>Configure local directories, Obsidian journal sync, and private data backups</p>
+          <h3>⚙️ Preferences & Integrations</h3>
+          <p>Customize appearance, configure plugins, manage sync, and inspect storage</p>
         </div>
         <button id="btn-close-settings" class="modal-close-btn">&times;</button>
       </div>
-      <div class="modal-body settings-body">
-        
-        <!-- Obsidian Integration Card -->
-        <div class="settings-section">
-          <h4>📓 Obsidian Vault Integration</h4>
-          <p class="settings-desc">Link your local Obsidian vault to export 48-block daily timeline logs and coursework pacing directly into your <code>07_Journals</code> daily notes.</p>
-          
-          <div class="settings-row">
-            <label class="settings-toggle-label">
-              <input type="checkbox" id="settings-obsidian-enabled">
-              <span class="toggle-switch"></span>
-              <strong>Enable Obsidian Daily Sync</strong>
-            </label>
-          </div>
 
-          <div class="settings-field-group">
-            <label for="settings-obsidian-path">Obsidian Vault Root Directory:</label>
-            <div class="settings-input-row">
-              <input type="text" id="settings-obsidian-path" placeholder="e.g. C:\Users\Username\Documents\Obsidian Vault or /home/user/notes" autocomplete="off" spellcheck="false">
-              <button type="button" id="btn-test-obsidian-path" class="tool-btn small-btn">Verify Path</button>
+      <div class="settings-tab-layout">
+        <!-- Sidebar Navigation Tabs -->
+        <nav class="settings-tabs-nav" aria-label="Settings Categories">
+          <button type="button" class="settings-tab-btn active" data-tab="tab-appearance">
+            <span class="tab-icon">🎨</span>
+            <span class="tab-text">Appearance</span>
+          </button>
+          <button type="button" class="settings-tab-btn" data-tab="tab-plugins">
+            <span class="tab-icon">🧩</span>
+            <span class="tab-text">Plugins</span>
+          </button>
+          <button type="button" class="settings-tab-btn" data-tab="tab-sync">
+            <span class="tab-icon">🔄</span>
+            <span class="tab-text">Sync & Integrations</span>
+          </button>
+          <button type="button" class="settings-tab-btn" data-tab="tab-storage">
+            <span class="tab-icon">💾</span>
+            <span class="tab-text">Data & Storage</span>
+          </button>
+          <button type="button" class="settings-tab-btn" data-tab="tab-about">
+            <span class="tab-icon">🏛️</span>
+            <span class="tab-text">About & Lore</span>
+          </button>
+        </nav>
+
+        <!-- Tab Content Panes -->
+        <div class="settings-tab-content">
+          <!-- Pane 1: Appearance & Display -->
+          <div class="settings-pane active" id="tab-appearance">
+            <!-- Theme Selection -->
+            <div class="settings-section">
+              <h4>🎨 Color Theme</h4>
+              <p class="settings-desc">Select the primary contrast palette for the application, timelines, and spreadsheet grids.</p>
+              
+              <div class="settings-field-group">
+                <label for="theme-select">Active Color Theme:</label>
+                <select id="theme-select" class="config-field-select" aria-label="Select Color Theme">
+                  <option value="tokyo-night">Tokyo Night Dark</option>
+                  <option value="ayu-dark">Ayu Dark</option>
+                  <option value="abyss">Abyss</option>
+                  <option value="black-ocean">Black Ocean</option>
+                  <option value="github-dark">GitHub Dark Default</option>
+                  <option value="catppuccin">Catppuccin Mocha</option>
+                </select>
+              </div>
             </div>
-            <div id="settings-obsidian-status" class="settings-status-indicator"></div>
+
+            <!-- Frosted Glass Wallpaper System -->
+            <div class="settings-section">
+              <h4>🖼️ macOS Frosted Glass Wallpaper</h4>
+              <p class="settings-desc">Upload a background image to enable translucent frosted glass panels with adaptive text contrast.</p>
+              
+              <div class="wallpaper-settings-grid">
+                <div class="wallpaper-upload-section">
+                  <label class="wallpaper-dropzone" for="wallpaper-file-input">
+                    <span class="dropzone-icon">🖼️</span>
+                    <strong id="wallpaper-dropzone-title">Click to choose or drop a background image</strong>
+                    <span class="dropzone-hint">Supports PNG, JPG, WEBP. Saved persistently in browser memory.</span>
+                  </label>
+                  <input type="file" id="wallpaper-file-input" accept="image/*" class="hidden-file-input">
+                </div>
+
+                <div id="wallpaper-controls" class="wallpaper-controls">
+                  <div class="control-row">
+                    <div class="control-label-row">
+                      <label for="wallpaper-blur-slider">Frosted Glass Blur</label>
+                      <span id="blur-val" class="slider-val">20px</span>
+                    </div>
+                    <input type="range" id="wallpaper-blur-slider" min="0" max="40" value="20" class="glass-slider">
+                  </div>
+
+                  <div class="control-row">
+                    <div class="control-label-row">
+                      <label for="wallpaper-opacity-slider">Glass Panel Tint</label>
+                      <span id="opacity-val" class="slider-val">65%</span>
+                    </div>
+                    <input type="range" id="wallpaper-opacity-slider" min="0" max="95" value="65" class="glass-slider">
+                  </div>
+
+                  <div class="wallpaper-action-buttons">
+                    <button id="btn-remove-wallpaper" class="batch-btn cancel-btn" style="display:none;">Remove Wallpaper</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 2: Extensions & Plugins -->
+          <div class="settings-pane" id="tab-plugins">
+            <div class="settings-section">
+              <h4>🧩 Modular Extensions & Plugins</h4>
+              <p class="settings-desc">Enable or configure first-party modules and private extensions placed in <code>plugins/</code>.</p>
+              
+              <div id="settings-plugins-list" class="settings-plugins-container">
+                <p class="empty-state-text" style="color:var(--text-muted); font-size:12px;">Loading installed plugins...</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 3: Sync & Integrations -->
+          <div class="settings-pane" id="tab-sync">
+            <!-- Obsidian Vault Integration -->
+            <div class="settings-section">
+              <h4>📓 Obsidian Vault Integration</h4>
+              <p class="settings-desc">Link your local Obsidian vault to export 48-block daily timeline logs and habit pacing directly into your <code>07_Journals</code> daily notes.</p>
+              
+              <div class="settings-row">
+                <label class="settings-toggle-label">
+                  <input type="checkbox" id="settings-obsidian-enabled">
+                  <span class="toggle-switch"></span>
+                  <strong>Enable Obsidian Daily Sync</strong>
+                </label>
+              </div>
+
+              <div class="settings-field-group">
+                <label for="settings-obsidian-path">Obsidian Vault Root Directory:</label>
+                <div class="settings-input-row">
+                  <input type="text" id="settings-obsidian-path" placeholder="e.g. C:\Users\Username\Documents\Obsidian Vault or /home/user/notes" autocomplete="off" spellcheck="false">
+                  <button type="button" id="btn-test-obsidian-path" class="tool-btn small-btn">Verify Path</button>
+                </div>
+                <div id="settings-obsidian-status" class="settings-status-indicator"></div>
+              </div>
+            </div>
+
+            <!-- Git Auto-Versioning Section -->
+            <div class="settings-section">
+              <h4>🛡️ Git Auto-Versioning</h4>
+              <p class="settings-desc">Controls background Git commits and pushes. <em>Keep disabled for public repositories</em> to prevent leaking personal routines or study habits to public GitHub.</p>
+              
+              <div class="settings-row">
+                <label class="settings-toggle-label">
+                  <input type="checkbox" id="settings-git-enabled">
+                  <span class="toggle-switch"></span>
+                  <strong>Enable Background Git Auto-Save</strong>
+                </label>
+                <span id="settings-git-badge" class="badge-disabled">Disabled (Safe for Public Repo)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 4: Data & Storage -->
+          <div class="settings-pane" id="tab-storage">
+            <div class="settings-section">
+              <h4>💾 Local Storage & Cold-Start Data</h4>
+              <p class="settings-desc">All tracking logs, custom tags, daily headlines, and timetable templates live exclusively inside the local <code>data/</code> folder. Git ignores this directory by default to keep personal data safe.</p>
+              
+              <div class="settings-data-stats" id="settings-data-stats">
+                <div class="stat-pill"><span class="pill-k">Directory:</span> <span class="pill-v" id="settings-data-dir">data/</span></div>
+                <div class="stat-pill"><span class="pill-k">Tracked Blocks:</span> <span class="pill-v" id="settings-data-records">—</span></div>
+                <div class="stat-pill"><span class="pill-k">Timeline Span:</span> <span class="pill-v" id="settings-data-range">—</span></div>
+              </div>
+
+              <div class="settings-actions-row" style="display:flex; gap:10px; flex-wrap:wrap;">
+                <a id="btn-export-backup" href="/api/export/backup" download class="tool-btn small-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                  <span>📥</span> Download Full CSV Backup
+                </a>
+                <a href="/api/plugins/backup/download" download class="tool-btn small-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                  <span>📦</span> Download .ZIP Snapshot
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 5: About & Lore -->
+          <div class="settings-pane" id="tab-about">
+            <div class="settings-section">
+              <h4>✨ Project Mnemosyne v2.4 Calliope</h4>
+              <p class="settings-desc">Longitudinal Behavior Memory Engine named after Mnemosyne, Titaness of Memory, and her Nine Muses.</p>
+              
+              <div class="about-hero-box" style="margin: 8px 0 16px 0;">
+                <p class="about-lore-text" style="font-size:12px; line-height:1.5; color:var(--text-secondary);">
+                  In Greek myth, <strong>Mnemosyne</strong> watched over the sacred waters of memory and consciousness, opposite <em>Lethe</em> (oblivion).
+                  She birthed the <strong>Nine Muses</strong>—the patron deities of science, astronomy, epic poetry, arts, and records. Every release of Mnemosyne v2 is named in honor of her divine daughters.
+                </p>
+              </div>
+
+              <div class="releases-timeline" id="releases-timeline-settings">
+                <!-- Populated by JS -->
+              </div>
+            </div>
           </div>
         </div>
+      </div>
 
-        <!-- Local Data & Storage Section -->
-        <div class="settings-section">
-          <h4>💾 Local Storage & Cold-Start Data</h4>
-          <p class="settings-desc">All tracking logs, custom tags, daily headlines, and timetable templates live exclusively inside the local <code>data/</code> folder. Git ignores this directory by default to keep personal data safe.</p>
-          
-          <div class="settings-data-stats" id="settings-data-stats">
-            <div class="stat-pill"><span class="pill-k">Directory:</span> <span class="pill-v" id="settings-data-dir">data/</span></div>
-            <div class="stat-pill"><span class="pill-k">Tracked Blocks:</span> <span class="pill-v" id="settings-data-records">—</span></div>
-            <div class="stat-pill"><span class="pill-k">Timeline Span:</span> <span class="pill-v" id="settings-data-range">—</span></div>
-          </div>
-
-          <div class="settings-actions-row">
-            <a id="btn-export-backup" href="/api/export/backup" download class="tool-btn small-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
-              <span>📥</span> Download Complete CSV Backup
-            </a>
-          </div>
-        </div>
-
-        <!-- Git Auto-Versioning Section -->
-        <div class="settings-section">
-          <h4>🛡️ Git Auto-Versioning</h4>
-          <p class="settings-desc">Controls background Git commits and pushes. <em>Keep disabled for public repositories</em> to prevent leaking personal routines or study habits to public GitHub.</p>
-          
-          <div class="settings-row">
-            <label class="settings-toggle-label">
-              <input type="checkbox" id="settings-git-enabled">
-              <span class="toggle-switch"></span>
-              <strong>Enable Background Git Auto-Save</strong>
-            </label>
-            <span id="settings-git-badge" class="badge-disabled">Disabled (Safe for Public Repo)</span>
-          </div>
-        </div>
-
-        <div class="settings-footer">
-          <button id="btn-save-settings" class="btn-primary-action">Save Settings</button>
-          <button id="btn-cancel-settings" class="batch-btn cancel-btn">Cancel</button>
-        </div>
-
+      <div class="settings-footer">
+        <button id="btn-save-settings" class="btn-primary-action">Save Settings</button>
+        <button id="btn-cancel-settings" class="batch-btn cancel-btn">Close</button>
       </div>
     </div>
   </div>
 
-  <script src="/static/script.js?v=4.3"></script>
+  <!-- Plugin Configuration Modal (v2.4 Calliope) -->
+  <div id="plugin-config-modal" class="modal-backdrop hidden">
+    <div class="modal-card plugin-config-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3 id="plugin-config-title">🧩 Plugin Settings</h3>
+          <p id="plugin-config-desc">Configure extension parameters</p>
+        </div>
+        <button id="btn-close-plugin-config" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body plugin-config-body">
+        <form id="plugin-config-form" onsubmit="return false;">
+          <div id="plugin-config-fields" class="plugin-config-fields-container">
+            <!-- Dynamically generated fields -->
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer settings-footer">
+        <button id="btn-save-plugin-config" class="btn-primary-action">Save Plugin Settings</button>
+        <button id="btn-cancel-plugin-config" class="batch-btn cancel-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/script.js?v=5.3"></script>
 </body>
 </html>

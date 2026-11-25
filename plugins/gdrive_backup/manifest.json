@@ -1,0 +1,51 @@
+{
+  "id": "gdrive_backup",
+  "name": "Cloud & Local Backup",
+  "version": "1.0.0",
+  "description": "Automated timestamped snapshots of your data/ directory. Supports direct Google Drive Cloud upload (OAuth2 drive.file scope) or local mirror destination (OneDrive, Dropbox, USB).",
+  "author": "Utkarsh",
+  "default_enabled": false,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "backup_mode",
+      "type": "select",
+      "label": "Storage Target",
+      "description": "Choose between a local/cloud-synced folder (OneDrive, Dropbox, USB) or direct Google Drive API upload",
+      "options": [
+        "local_folder",
+        "google_drive"
+      ],
+      "default": "local_folder"
+    },
+    {
+      "key": "local_folder_path",
+      "type": "string",
+      "label": "Local / Desktop Backup Folder",
+      "description": "Destination folder on your computer (leave blank to store in data/backups/)",
+      "placeholder": "e.g. C:\\Users\\Name\\OneDrive\\MnemosyneBackups or ~/Backups"
+    },
+    {
+      "key": "retention_count",
+      "type": "number",
+      "label": "Snapshot Retention Limit",
+      "description": "Maximum number of recent zip archives to keep before purging older snapshots",
+      "default": 10,
+      "placeholder": "10"
+    },
+    {
+      "key": "backup_on_save",
+      "type": "boolean",
+      "label": "Debounced Auto-Backup on Save",
+      "description": "Automatically take a backup snapshot after block changes are saved",
+      "default": false
+    },
+    {
+      "key": "google_credentials_json",
+      "type": "string",
+      "label": "Google Drive Client Secrets Path",
+      "description": "Path to client_secret.json for Google Drive OAuth2 upload (minimal drive.file scope)",
+      "placeholder": "path/to/client_secret.json"
+    }
+  ]
+}

@@ -80,15 +80,33 @@ flowchart TD
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, analytics & API endpoints (~2,950 lines)
-├── run.py                      # CLI launcher with flexible host and port configuration
+├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, analytics & API endpoints
+├── setup.py                    # Interactive CLI installer & plugin selector (python setup.py / ./run.sh setup)
+├── run.py                      # Multi-platform launcher with -o/--open, port/host bindings, and auto-reload
 ├── run.bat                     # Windows Explorer one-click launcher
-├── run.sh                      # Linux / macOS shell launcher
+├── run.sh                      # Linux / macOS launcher with status/stop/setup subcommands & symlink awareness
 ├── migrate.py                  # One-off data migration utility from legacy wide Sheets CSV format
 ├── requirements.txt            # Python dependencies (FastAPI, Uvicorn, Pandas, Seaborn, Matplotlib, etc.)
 ├── test_app.py                 # Automated test suite (31 unit tests covering API contracts & data engine)
 ├── ARCHITECTURE.md             # This document — the architectural reference manual
 ├── README.md                   # User-facing manual, screenshots, installation, and release history
+│
+├── plugins/                    # Modular feature plugins & private local extensions
+│   ├── base.py                 # BasePlugin abstract class & lifecycle interface
+│   ├── manager.py              # PluginManager discovery, registration, toggle & settings engine
+│   ├── README.md               # Plugin authoring guide & personal extensions documentation
+│   ├── obsidian_sync/          # Obsidian daily note & checklist sync
+│   │   ├── manifest.json       # Metadata & settings schema
+│   │   └── plugin.py           # Registration hook, 07_Journals sync, and route definitions
+│   ├── git_sync/               # Git Repository Auto-Sync
+│   │   ├── manifest.json       # Settings schema (remote, branch, debounce_seconds, auto_push)
+│   │   └── plugin.py           # Subprocess runner with timeout & cross-platform safety
+│   ├── timetable_sync/         # Universal Timetable & Calendar Ingestion (.ics)
+│   │   ├── manifest.json       # Settings schema (ics_url, ics_file_path, default_tag, sync_mode)
+│   │   └── plugin.py           # RFC 5545 iCalendar parser, 48-block mapper & template updater
+│   └── gdrive_backup/          # Cloud & Local Backup
+│       ├── manifest.json       # Settings schema (backup_mode, local_folder_path, retention_count)
+│       └── plugin.py           # Atomic zip snapshot builder, local folder mirror & GDrive uploader
 │
 ├── defaults/                   # [COMMITTED] Cold-start seed templates & realistic sample student data
 │   ├── time_logs.sample.csv    # 30-day realistic sample student log (1,440 blocks)
@@ -127,14 +145,14 @@ Mnemosyne/
 
 | Zone | Line Range | Purpose & Core Components |
 |:---:|:---:|:---|
-| **Zone 1: Taxonomy & Constants** | `L39 – L379` | Canonical categories (`-2` to `9`), default hex colors, file paths (`CSV_PATH`, `HEADLINES_FILE`, etc.), standard 48-block time labels (`0000 - 0030` to `2330 - 0000`), and built-in hashtag regex dictionary. |
-| **Zone 2: Persistence Helpers** | `L380 – L546` | Flat file I/O helpers: `load_custom_tags()`, `save_custom_tags()`, `load_headlines()`, `save_headlines()`, `load_timetable_template()`, `save_timetable_template()`, `get_ghost_entries_for_date()`, `load_course_targets()`, `save_course_targets()`, `parse_entry()`. |
-| **Zone 3: The DataEngine** | `L547 – L1693` | **The Core Brain:** In-memory Pandas DataFrame wrapper protected by an `asyncio.Lock`. Handles atomic single/multi-block upserts, dynamic rolling horizon queries, category time aggregations, coursework pacing, circular sleep calculations, and extended focus analytics. |
-| **Zone 4: Git AutoSaver** | `L1694 – L1792` | Debounced background worker (`GitAutoSaver`). Accumulates write events, waits for a 5.0-second typing idle window, then executes non-blocking `git add`, `git commit`, and `git push origin main`. |
-| **Zone 5: Heatmap Generator** | `L1793 – L2135` | Dedicated `HeatmapGenerator` class. Renders a continuous 48-column Seaborn heatmap image across customizable date ranges (`7d`, `14d`, `30d`, `90d`, `All Time`) using 7 curated color palettes with category isolation. |
-| **Zone 6: Request Models** | `L2136 – L2199` | Pydantic data schemas validating incoming client payloads (`BlockUpdate`, `BatchUpdateRequest`, `TagEditRequest`, `ObsidianSyncRequest`, etc.). |
-| **Zone 7: Obsidian Vault Sync** | `L2200 – L2376` | `sync_to_obsidian()` engine. Directly locates the active date's daily journal in `Obsidian Stuff/Notes/07_Journals/`, checks off `- [x] [[Project Mnemosyne|Mnemosyne]]`, and injects/updates the structured summary callout and collapsible 48-block timeline. |
-| **Zone 8: REST API Routes** | `L2377 – L2802` | FastAPI endpoints routing HTTP requests from the frontend to the `DataEngine`, `HeatmapGenerator`, and persistence workers. |
+| **Zone 1: Taxonomy & Constants** | `L39 – L462` | Canonical categories (`-2` to `9`), default hex colors, runtime paths (`CSV_PATH`, `HEADLINES_FILE`, etc.), standard 48-block time labels (`0000 - 0030` to `2330 - 0000`), hashtag dictionary, and cold-start seeder (`ensure_data_initialized()`). |
+| **Zone 2: Persistence Helpers** | `L463 – L630` | Flat file I/O helpers: `load_custom_tags()`, `save_custom_tags()`, `load_headlines()`, `save_headlines()`, `load_timetable_template()`, `save_timetable_template()`, `get_ghost_entries_for_date()`, `load_course_targets()`, `save_course_targets()`, and `parse_entry()`. |
+| **Zone 3: The DataEngine** | `L631 – L1777` | **The Core Brain:** In-memory Pandas DataFrame wrapper protected by an `asyncio.Lock`. Handles atomic single/multi-block upserts, dynamic rolling horizon queries, category time aggregations, coursework pacing, circular sleep calculations, and extended focus analytics. |
+| **Zone 4: Git AutoSaver** | `L1778 – L1900` | Debounced background worker (`GitAutoSaver`) targeting isolated private `data/` repo. Accumulates write events, waits for a 5.0-second typing idle window, then executes non-blocking `git add -A`, `git commit`, and `git push origin main` with `GIT_TERMINAL_PROMPT=0` and 30s timeout deadlock protection. |
+| **Zone 5: Heatmap Generator** | `L1901 – L2264` | Dedicated `HeatmapGenerator` class. Renders a continuous 48-column Seaborn heatmap image across customizable date ranges (`7d`, `14d`, `30d`, `90d`, `All Time`) using 7 curated color palettes with category isolation. |
+| **Zone 6: Request Models** | `L2265 – L2306` | Pydantic data schemas validating incoming client payloads (`BlockUpdate`, `BatchUpdateRequest`, `TagEditRequest`, `PluginToggleRequest`, etc.). |
+| **Zone 7: Plugin Engine & Extensions** | `plugins/` | Modular plugin architecture managed by `PluginManager`. Supports first-party and private personal plugins (`plugins/personal_*.py` / `plugins/custom/`), lifecycle hooks (`register`, `on_block_save`, `on_shutdown`), and in-app plugin manager. Ships with `obsidian_sync` as the flagship plugin. |
+| **Zone 8: REST API Routes** | `L2350 – L2900` | FastAPI endpoints routing HTTP requests to `DataEngine`, `HeatmapGenerator`, plugin API (`/api/plugins`), settings API (`/api/settings`), backup exporter (`/api/export/backup`), and release lore (`/api/system/releases`). |
 
 ---
 

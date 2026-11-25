@@ -137,7 +137,7 @@ When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears 
   - **Query & Analytics Tab:** Search by tag, category, keyword, or date range. Computes total hours, matching block counts, and chronological date occurrences.
   - **Find & Replace Tab:** Batch find and replace text across your historical logs with safe preview counts and impact analysis before atomic committing.
 - **🏷️ Interactive Glassmorphism Tooltips:** Custom frosted-glass `#app-tooltip` displays category names, color swatches, and extracted tags when hovering over timeline blocks or heatmap cells without intrusive native browser tooltips.
-- **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (20–95%) with authentic macOS glassmorphism across all tiles and headers.
+- **🖼️ Custom Wallpaper & macOS Frosted Glass:** Upload any background image (saved securely in browser storage). Features adjustable sliders for Frosted Glass Blur (0–40px) and Glass Panel Tint (0–95%) with authentic macOS glassmorphism across all tiles and headers.
 - **🧭 Guided Tutorial:** On-demand interactive onboarding tour launched directly from the Keyboard Shortcuts modal (`?`).
 - **📋 Markdown Recap Exporter:** In Pane 4, copy or download a clean Markdown summary of your day, week, or month ready for Obsidian or Notion.
 - **🔮 University Timetable & Quick Course Builder:** Weekly recurring class schedule (`timetable_template.json`) shows faint ghost infill on unfilled blocks with a `👻 GHOST` tag. Commit with one click or <kbd>Enter</kbd>. Custom modal editor includes one-click buttons for SNU courses (`+ CSD1001`, `+ MAT1003`, etc.) accessible from the header, weekly grid, and daily timeline.
@@ -155,7 +155,9 @@ When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears 
 - **📝 Daily Headline / Micro-Log:** High-level narrative banner per day in the timeline header and weekly matrix column headers (`headlines.json`).
 - **💎 Obsidian Vault Direct Sync:** One-click / automated export directly into your Obsidian daily journal (`07_Journals/YYYY.MM.DD, Ddd, Mmmmm D[st|nd|rd|th].md`). Appends/updates the `### ⏳ Mnemosyne Log` callout and checks off `- [x] [[Project Mnemosyne|Mnemosyne]]` under `### 📅 Dailies`.
 - **⌨️ Vim Modal Navigation (`Alt+V`):** Power-user modal keyboard flow with `NORMAL`, `INSERT`, and `VISUAL` modes, supporting `j`/`k`, `h`/`l`, `V`, `yy` (yank), `p` (paste), `x`/`dd` (delete), and `:w` (git sync).
-- **🔄 Live Git Auto-Push Pill:** Shows real-time sync state (`Git Pending (5s)` $\to$ `Git Syncing...` $\to$ `Git Synced`). Compact layout preserves visibility at 100% desktop display scaling.
+- **🔄 Decoupled Git Auto-Push with Deadlock Protection:** Background worker targets your private `data/` repository independently from the application code. Features non-blocking 5s debounce, automatic terminal prompt suppression (`GIT_TERMINAL_PROMPT=0`), a strict 30s timeout guard to prevent background push deadlocks, and graceful push skipping if no remote `origin` is configured.
+- **🖥️ Compact Hover-Expanding Header & Layout Stability:** Header control buttons collapse into sleek glassmorphic icons that expand smoothly on desktop hover to maximize screen real estate, paired with strict 7-column headline grid alignment in the Weekly Matrix.
+- **🚀 Advanced CLI Controls & Global Symlink Support:** First-class launcher commands with `./run.sh status`, `./run.sh stop`, automatic browser tab launch (`-o` / `--open`), smart venv detection (`venv` / `.venv`), and full symlink awareness (`readlink -f`) allowing global CLI aliases (e.g. `~/.local/bin/mnemosyne`).
 
 ---
 
@@ -187,16 +189,25 @@ Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet and 
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, DataEngine, atomic upsert engine, chronobiology, settings API
-├── run.py                      # Multi-platform launcher with CLI port & host bindings
+├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, chronobiology, settings API
+├── setup.py                    # Interactive setup & plugin manager (python setup.py / ./run.sh setup)
+├── run.py                      # Multi-platform launcher (-o/--open browser, port/host bindings, auto-reload)
 ├── run.bat                     # Windows Explorer one-click launcher
-├── run.sh                      # Linux / macOS shell launcher
+├── run.sh                      # Linux / macOS launcher with status/stop/setup subcommands & symlink awareness
 ├── requirements.txt            # Python dependencies (FastAPI, Seaborn, Pandas, etc.)
 ├── test_app.py                 # Automated unit test suite (31 tests covering API & data engine)
 ├── ARCHITECTURE.md             # Canonical codebase architecture & contributor map
 ├── README.md                   # User guide & documentation
 ├── LICENSE                     # MIT License
 ├── .github/workflows/test.yml  # Multi-OS matrix CI/CD (Ubuntu, Windows, macOS)
+│
+├── plugins/                    # Modular feature plugins & private local extensions
+│   ├── base.py                 # BasePlugin abstract class & lifecycle interface
+│   ├── manager.py              # PluginManager discovery, registration, toggle & settings engine
+│   ├── README.md               # Plugin developer guide & personal extensions documentation
+│   └── obsidian_sync/          # Flagship modular plugin: Obsidian daily note & checklist sync
+│       ├── manifest.json       # Metadata & settings schema
+│       └── plugin.py           # Registration hook, 07_Journals sync, and route definitions
 │
 ├── defaults/                   # [COMMITTED] Seed templates & 30-day realistic sample data
 │   ├── time_logs.sample.csv    # 30-day student sample schedule (1,440 blocks)
@@ -249,20 +260,44 @@ pip install -r requirements.txt
 
 ### 2. Running the Server
 
-#### Option A: One-Click
+#### Option A: One-Click & Shell Control
 - **Windows:** Double-click `run.bat` in Windows Explorer.
-- **Linux / macOS:** Run `./run.sh` in terminal (`chmod +x run.sh`).
+- **Linux / macOS:** 
+  ```bash
+  # Start the server (auto-detects venv/ or .venv/)
+  ./run.sh
 
-#### Option B: Terminal
+  # Check server state and port
+  ./run.sh status
+
+  # Stop running server instance
+  ./run.sh stop
+
+  # Interactive setup & plugin manager
+  ./run.sh setup
+  ```
+
+> 💡 **Global CLI Shortcut:** `run.sh` is symlink-aware (`readlink -f`). You can symlink it to your user path for instant access from any directory:
+> ```bash
+> ln -s "$(pwd)/run.sh" ~/.local/bin/mnemosyne
+> mnemosyne status
+> mnemosyne
+> ```
+
+#### Option B: Terminal (CLI Flags & Options)
 ```bash
 # Windows
-.\.venv\Scripts\python.exe run.py
+.\.venv\Scripts\python.exe run.py -o
 
 # Linux / macOS
-python3 run.py
+python3 run.py -o
 ```
 
-*To run on a custom port:* `python run.py 8080` or `python run.py --port 8080`.
+**Supported Flags:**
+- `-o`, `--open`: Automatically opens your default web browser tab to `http://localhost:8050` upon startup.
+- `--reload`: Enables hot-reloading on Python file edits (development mode).
+- `--host <IP>`: Binds to a specific host interface (defaults to `0.0.0.0` for LAN/Tailscale access).
+- `--port <PORT>`: Binds to a custom port (e.g. `python run.py --port 8080` or `python run.py 8080`).
 
 > 💡 **Cold Start:** On the very first launch, Mnemosyne automatically seeds a complete 30-day realistic sample student log from `defaults/` into `data/`, so all analytics, chronobiology curves, and timetable overlays render immediately! Configure your Obsidian vault path or export full backups anytime via **Settings (⚙️)** in the top bar.
 

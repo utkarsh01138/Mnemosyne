@@ -1,0 +1,42 @@
+{
+  "id": "git_sync",
+  "name": "Git Repository Auto-Sync",
+  "version": "1.0.0",
+  "description": "Debounced background worker that commits time tracking logs and pushes to your remote Git repository.",
+  "author": "Utkarsh",
+  "default_enabled": false,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "remote",
+      "type": "string",
+      "label": "Git Remote Name",
+      "description": "Name of the Git remote to push to (default: origin)",
+      "default": "origin",
+      "placeholder": "origin"
+    },
+    {
+      "key": "branch",
+      "type": "string",
+      "label": "Git Target Branch",
+      "description": "Branch to push to (default: main)",
+      "default": "main",
+      "placeholder": "main"
+    },
+    {
+      "key": "debounce_seconds",
+      "type": "number",
+      "label": "Debounce Idle Window (seconds)",
+      "description": "Seconds of typing idle time before automatically committing changes",
+      "default": 5.0,
+      "placeholder": "5.0"
+    },
+    {
+      "key": "auto_push",
+      "type": "boolean",
+      "label": "Auto-Push to Remote",
+      "description": "Push commits automatically to remote repository after committing",
+      "default": true
+    }
+  ]
+}
