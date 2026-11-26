@@ -1,0 +1,27 @@
+{
+  "id": "circadian_sleep",
+  "name": "Sleep Regularity & Chronotype Lab",
+  "version": "1.0.0",
+  "description": "Circadian telemetry computing Sleep Regularity Index (SRI), Social Jetlag, cumulative sleep debt, and nightly sleep ribbons.",
+  "author": "Mnemosyne Core",
+  "default_enabled": true,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "target_sleep_hours",
+      "label": "Daily Target Sleep (Hours)",
+      "type": "number",
+      "default": 7.5,
+      "placeholder": "7.5",
+      "description": "Baseline nightly sleep duration used for calculating cumulative sleep debt."
+    },
+    {
+      "key": "analysis_window_days",
+      "label": "Default Analysis Window (Days)",
+      "type": "select",
+      "options": ["14", "30", "60", "90"],
+      "default": "30",
+      "description": "Default lookback horizon for Sleep Lab charts and SRI scoring."
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "calendar_horizons",
+  "name": "Calendar Horizons (Month & YAAG)",
+  "version": "1.0.0",
+  "description": "Interactive 30-day Month Calendar with 48-block barcode strips and 365-day Year At A Glance (YAAG) pixel matrix.",
+  "author": "Mnemosyne Core",
+  "default_enabled": true,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "week_start",
+      "label": "Calendar Week Starts On",
+      "type": "select",
+      "options": ["Monday", "Sunday"],
+      "default": "Monday",
+      "description": "First day of the week column in Month View."
+    },
+    {
+      "key": "yaag_color_mode",
+      "label": "Default YAAG Color Mode",
+      "type": "select",
+      "options": ["category", "density"],
+      "default": "category",
+      "description": "Color Year-At-A-Glance tiles by dominant category or logging density."
+    }
+  ]
+}

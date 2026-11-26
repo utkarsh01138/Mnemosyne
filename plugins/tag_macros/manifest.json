@@ -1,0 +1,25 @@
+{
+  "id": "tag_macros",
+  "name": "Text-Expander & Tag Macro Engine",
+  "version": "1.0.0",
+  "description": "Instant client-side shorthand expansions (e.g. 'gym' -> 'Workout #gym') and deterministic keyword auto-tagging.",
+  "author": "Mnemosyne Core",
+  "default_enabled": true,
+  "configurable": true,
+  "settings_schema": [
+    {
+      "key": "expand_on_space",
+      "label": "Expand Shorthand Triggers on Spacebar",
+      "type": "boolean",
+      "default": true,
+      "description": "Automatically expand matching macro triggers when pressing Space inside any timeline or grid input."
+    },
+    {
+      "key": "auto_tag_on_save",
+      "label": "Apply Auto-Tag Rules on Blur/Save",
+      "type": "boolean",
+      "default": true,
+      "description": "Append matching hashtags automatically when saving entries that match keyword rules."
+    }
+  ]
+}

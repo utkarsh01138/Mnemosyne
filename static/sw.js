@@ -1,9 +1,9 @@
 // Mnemosyne v2 PWA Service Worker
-const CACHE_NAME = 'mnemosyne-cache-v5.3';
+const CACHE_NAME = 'mnemosyne-cache-v5.5';
 const STATIC_ASSETS = [
   '/',
-  '/static/style.css?v=5.3',
-  '/static/script.js?v=5.3',
+  '/static/style.css?v=5.5',
+  '/static/script.js?v=5.5',
   '/static/manifest.json',
   '/static/icon.svg'
 ];

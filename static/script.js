@@ -708,23 +708,6 @@
       inputWrap.appendChild(input);
       inputWrap.appendChild(tagsWrap);
 
-      // Ghost template infill on unfilled blocks
-      if (block.is_ghost && !isFilled && block.ghost_entry) {
-        row.classList.add('is-ghost');
-        input.placeholder = `✨ ${block.ghost_entry} (Template — Enter to accept)`;
-        const ghostBtn = document.createElement('button');
-        ghostBtn.type = 'button';
-        ghostBtn.className = 'ghost-accept-btn';
-        ghostBtn.textContent = '✔ Accept';
-        ghostBtn.title = `Accept template entry: ${block.ghost_entry}`;
-        ghostBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          input.value = block.ghost_entry;
-          handleBlockBlur(idx, block.ghost_entry);
-        });
-        inputWrap.appendChild(ghostBtn);
-      }
-
       // Tooltip on time badge and category indicator
       const attachBlockTooltip = (targetEl) => {
         targetEl.addEventListener('mouseenter', (e) => {
@@ -783,10 +766,6 @@
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          if (!input.value.trim() && block.is_ghost && block.ghost_entry) {
-            input.value = block.ghost_entry;
-            handleBlockBlur(idx, block.ghost_entry);
-          }
           input.blur();
           const nextInput = document.getElementById(`block-input-${idx + 1}`);
           if (nextInput) nextInput.focus();
@@ -859,7 +838,15 @@
 
   // --- Auto-Save on Blur ---
   async function handleBlockBlur(idx, newValue) {
-    const trimmed = newValue.trim();
+    let trimmed = newValue.trim();
+    if (typeof applyTagMacrosOnSave === 'function') {
+      const expanded = applyTagMacrosOnSave(trimmed);
+      if (expanded !== trimmed) {
+        trimmed = expanded;
+        const inp = document.getElementById(`block-input-${idx}`);
+        if (inp) inp.value = trimmed;
+      }
+    }
     const oldVal = originalValues.get(idx) || '';
 
     if (trimmed === oldVal.trim()) {
@@ -896,6 +883,9 @@
         const catEl = document.getElementById(`block-cat-${idx}`);
         const rowEl = document.getElementById(`block-row-${idx}`);
         if (rowEl) {
+          rowEl.classList.remove('is-ghost');
+          const ghostBtn = rowEl.querySelector('.ghost-accept-btn');
+          if (ghostBtn) ghostBtn.remove();
           if (isFilled && updated.primary_category_code === -1) {
             rowEl.classList.add('block-row-unmatched');
           } else {
@@ -1438,6 +1428,12 @@
       loadLastWeekComparison(currentDate);
     } else if (activePaneId === 'pane-stats') {
       loadStatsBreakdown(currentDate, activeStatRange);
+    } else if (activePaneId === 'pane-month') {
+      if (typeof loadMonthView === 'function') loadMonthView(monthViewYear, monthViewMonth);
+    } else if (activePaneId === 'pane-yaag') {
+      if (typeof loadYaagView === 'function') loadYaagView(yaagViewYear);
+    } else if (activePaneId === 'pane-sleep-lab') {
+      if (typeof loadSleepLab === 'function') loadSleepLab(sleepLabDays);
     }
   }
 
@@ -1599,17 +1595,6 @@
         input.value = block.entry || '';
         input.placeholder = '—';
 
-        if (!isFilled && block.is_ghost && block.ghost_entry) {
-          cell.classList.add('is-ghost');
-          input.placeholder = `✨ ${block.ghost_entry}`;
-          input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !input.value.trim()) {
-              input.value = block.ghost_entry;
-              handleWeeklyCellBlur(day.date, blockIdx, block.ghost_entry);
-            }
-          });
-        }
-
         // Bind autocomplete to weekly cell inputs as well!
         bindAutocompleteToInput(input, blockIdx, day.date);
 
@@ -1673,7 +1658,10 @@
   }
 
   async function handleWeeklyCellBlur(dateStr, blockIdx, newValue) {
-    const trimmed = newValue.trim();
+    let trimmed = newValue.trim();
+    if (typeof applyTagMacrosOnSave === 'function') {
+      trimmed = applyTagMacrosOnSave(trimmed);
+    }
     setSaveStatus('saving');
 
     try {
@@ -4139,12 +4127,11 @@
   function updateVimStatus() {
     if (!vimStatusPill || !vimStatusText) return;
     if (!vimModeEnabled) {
-      vimStatusPill.className = 'status-pill status-vim';
-      vimStatusPill.style.opacity = '0.4';
-      vimStatusText.textContent = 'VIM: OFF';
+      vimStatusPill.style.display = 'none';
       return;
     }
 
+    vimStatusPill.style.display = 'inline-flex';
     vimStatusPill.style.opacity = '1';
     vimStatusPill.className = `status-pill status-vim mode-${vimMode.toLowerCase()}`;
     vimStatusText.textContent = vimMode;
@@ -4750,6 +4737,8 @@
             }
             if (pluginConfigModal) pluginConfigModal.classList.add('hidden');
             await loadPluginsList();
+            await syncPluginUIState();
+            refreshActivePane();
     await loadReleaseNotes();
           } else {
             showToast('Failed to save plugin settings: ' + (result.error || 'Unknown error'));
@@ -4855,6 +4844,7 @@
                 <p class="plugin-desc">${p.description || ''}</p>
               </div>
               <div class="plugin-actions">
+                ${p.id === 'tag_macros' && p.enabled ? `<button type="button" class="btn-plugin-settings btn-open-macro-editor">⚡ Macros</button>` : ''}
                 ${hasSchema ? `<button type="button" class="btn-plugin-settings" data-plugin-id="${p.id}">⚙️ Configure</button>` : ''}
                 <label class="settings-toggle-label" title="${p.enabled ? 'Click to disable' : 'Click to enable'}">
                   <input type="checkbox" class="plugin-toggle-checkbox" data-plugin-id="${p.id}" ${p.enabled ? 'checked' : ''}>
@@ -4876,6 +4866,12 @@
         });
       });
 
+      container.querySelectorAll('.btn-open-macro-editor').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (typeof openMacroEditorModal === 'function') openMacroEditorModal();
+        });
+      });
+
       container.querySelectorAll('.plugin-toggle-checkbox').forEach(cb => {
         cb.addEventListener('change', async (e) => {
           const pid = e.target.getAttribute('data-plugin-id');
@@ -4890,6 +4886,8 @@
             if (pid === 'obsidian_sync' && settingsObsidianEnabled) {
               settingsObsidianEnabled.checked = isEnabled;
             }
+            await syncPluginUIState();
+            await loadPluginsList();
           } catch (err) {
             showToast('Failed to toggle plugin: ' + err.message);
           }
@@ -4897,6 +4895,469 @@
       });
     } catch (e) {
       console.warn('Failed to load plugins list:', e);
+    }
+  }
+
+  // ==========================================================================
+  // Dynamic First-Party Plugins UI (Calendar Horizons, Sleep Lab, Tag Macros)
+  // ==========================================================================
+  let activePluginIds = new Set();
+  const nowDt = new Date();
+  let monthViewYear = nowDt.getFullYear();
+  let monthViewMonth = nowDt.getMonth() + 1;
+  let yaagViewYear = nowDt.getFullYear();
+  let yaagColorMode = 'category';
+  let sleepLabDays = 30;
+  let tagMacrosState = { macros: [], auto_rules: [], config: { expand_on_space: true, auto_tag_on_save: true } };
+
+  async function syncPluginUIState() {
+    try {
+      const res = await fetch('/api/plugins');
+      if (!res.ok) return;
+      const data = await res.json();
+      const plugins = data.plugins || [];
+      installedPluginsCache = plugins;
+      activePluginIds = new Set(plugins.filter(p => p.enabled).map(p => p.id));
+
+      // Show/hide plugin-backed workspace tabs
+      document.querySelectorAll('.plugin-tab').forEach(tab => {
+        const pid = tab.getAttribute('data-plugin-id');
+        if (pid && activePluginIds.has(pid)) {
+          tab.classList.remove('hidden');
+        } else {
+          tab.classList.add('hidden');
+          if (tab.dataset.pane === activePaneId) {
+            switchWorkspacePane('pane-weekly');
+          }
+        }
+      });
+
+      // Sync tag macros cache
+      if (activePluginIds.has('tag_macros')) {
+        await loadTagMacros();
+      } else {
+        tagMacrosState = { macros: [], auto_rules: [], config: { expand_on_space: false, auto_tag_on_save: false } };
+      }
+    } catch (e) {
+      console.warn('Failed to sync plugin UI state:', e);
+    }
+  }
+
+  // --- Plugin 1: Calendar Horizons (Month View & YAAG) ---
+  async function loadMonthView(year, month) {
+    const grid = document.getElementById('month-calendar-grid');
+    const weekdaysHeader = document.getElementById('month-weekdays-header');
+    const labelEl = document.getElementById('month-view-label');
+    const statsEl = document.getElementById('month-summary-stats');
+    if (!grid) return;
+
+    try {
+      const res = await fetch(`/api/plugins/calendar_horizons/month?year=${year}&month=${month}`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      if (labelEl) labelEl.textContent = `${data.month_name} ${data.year}`;
+      if (statsEl && data.month_stats) {
+        statsEl.innerHTML = `<span class="pane-hint">${data.month_stats.total_hours}h logged · ${data.month_stats.active_days} active days · ${data.month_stats.avg_daily_hours}h/day avg</span>`;
+      }
+
+      const startSunday = data.week_start === 'Sunday';
+      const weekdayNames = startSunday
+        ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      if (weekdaysHeader) {
+        weekdaysHeader.innerHTML = weekdayNames.map(w => `<div>${w}</div>`).join('');
+      }
+
+      // Compute leading empty cells
+      const firstPyWeekday = data.first_weekday; // 0=Mon..6=Sun
+      const leadingEmpty = startSunday ? ((firstPyWeekday + 1) % 7) : firstPyWeekday;
+
+      const todayStr = getLocalDateString();
+      const catMeta = data.category_meta || {};
+
+      let html = '';
+      for (let i = 0; i < leadingEmpty; i++) {
+        html += '<div class="month-day-card is-empty-pad"></div>';
+      }
+
+      for (const dayObj of data.days) {
+        const isToday = dayObj.date === todayStr;
+        const barcodeHtml = dayObj.barcode.map(code => {
+          const color = (code === -2)
+            ? 'transparent'
+            : ((catMeta[code] && catMeta[code].color) || '#565f89');
+          return `<div class="barcode-seg" style="background:${color};"></div>`;
+        }).join('');
+
+        html += `
+          <div class="month-day-card ${isToday ? 'is-today' : ''}" data-date="${dayObj.date}">
+            <div>
+              <div class="month-day-top">
+                <span class="month-day-num">${dayObj.day}</span>
+                ${dayObj.logged_hours > 0 ? `<span class="month-day-hours">${dayObj.logged_hours}h</span>` : ''}
+              </div>
+              <div class="month-day-headline">${dayObj.headline ? escapeHtml(dayObj.headline) : '<span style="opacity:0.35;">—</span>'}</div>
+            </div>
+            <div class="month-barcode-strip" title="${dayObj.logged_blocks}/48 blocks">${barcodeHtml}</div>
+          </div>
+        `;
+      }
+
+      grid.innerHTML = html;
+      grid.querySelectorAll('.month-day-card[data-date]').forEach(card => {
+        card.addEventListener('click', () => {
+          const targetDate = card.getAttribute('data-date');
+          if (targetDate) {
+            loadBlocksForDate(targetDate);
+            showToast(`Jumped to ${targetDate}`);
+          }
+        });
+      });
+    } catch (e) {
+      console.warn('Month View load error:', e);
+    }
+  }
+
+  async function loadYaagView(year) {
+    const container = document.getElementById('yaag-container');
+    const labelEl = document.getElementById('yaag-year-label');
+    const statsEl = document.getElementById('yaag-summary-stats');
+    if (!container) return;
+
+    try {
+      const res = await fetch(`/api/plugins/calendar_horizons/year?year=${year}`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      if (labelEl) labelEl.textContent = String(data.year);
+      if (statsEl && data.year_stats) {
+        statsEl.innerHTML = `<span class="pane-hint">${data.year_stats.total_hours}h total · ${data.year_stats.active_days} days · 🔥 ${data.year_stats.longest_streak}d streak · Top: ${data.year_stats.top_category}</span>`;
+      }
+
+      const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'];
+      const daysMap = data.days || {};
+
+      let html = '<div class="yaag-months-grid">';
+      for (let m = 1; m <= 12; m++) {
+        const firstDt = new Date(year, m - 1, 1);
+        const daysInMonth = new Date(year, m, 0).getDate();
+        // Convert JS getDay (0=Sun..6=Sat) to Mon-start (0=Mon..6=Sun)
+        const leadingPads = (firstDt.getDay() + 6) % 7;
+
+        let cellsHtml = '';
+        for (let p = 0; p < leadingPads; p++) {
+          cellsHtml += '<div class="yaag-day-cell is-pad"></div>';
+        }
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dStr = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const info = daysMap[dStr] || { logged_blocks: 0, logged_hours: 0, dominant_category_code: -2, dominant_category_name: 'Unfilled', dominant_category_color: '', headline: '' };
+          let bgStyle = '';
+          if (info.logged_blocks > 0) {
+            if (yaagColorMode === 'density') {
+              const alpha = Math.min(1.0, Math.max(0.2, info.logged_blocks / 36));
+              bgStyle = `background: rgba(122, 162, 247, ${alpha.toFixed(2)});`;
+            } else {
+              bgStyle = `background: ${info.dominant_category_color}; opacity: ${Math.min(1.0, Math.max(0.45, info.logged_blocks / 24)).toFixed(2)};`;
+            }
+          }
+          const titleTxt = `${dStr}: ${info.logged_hours}h (${info.dominant_category_name})${info.headline ? ' — ' + info.headline : ''}`;
+          cellsHtml += `<div class="yaag-day-cell" data-date="${dStr}" style="${bgStyle}" title="${escapeHtml(titleTxt)}">${d}</div>`;
+        }
+
+        html += `
+          <div class="yaag-month-block">
+            <div class="yaag-month-title"><span>${monthNames[m - 1]}</span></div>
+            <div class="yaag-days-grid">${cellsHtml}</div>
+          </div>
+        `;
+      }
+      html += '</div>';
+      container.innerHTML = html;
+
+      container.querySelectorAll('.yaag-day-cell[data-date]').forEach(cell => {
+        cell.addEventListener('click', () => {
+          const targetDate = cell.getAttribute('data-date');
+          if (targetDate) {
+            loadBlocksForDate(targetDate);
+            showToast(`Jumped to ${targetDate}`);
+          }
+        });
+      });
+    } catch (e) {
+      console.warn('YAAG load error:', e);
+    }
+  }
+
+  function initCalendarHorizons() {
+    const btnPrevM = document.getElementById('btn-prev-month');
+    const btnNextM = document.getElementById('btn-next-month');
+    const btnCurrM = document.getElementById('btn-current-month');
+    if (btnPrevM) btnPrevM.addEventListener('click', () => {
+      monthViewMonth--;
+      if (monthViewMonth < 1) { monthViewMonth = 12; monthViewYear--; }
+      loadMonthView(monthViewYear, monthViewMonth);
+    });
+    if (btnNextM) btnNextM.addEventListener('click', () => {
+      monthViewMonth++;
+      if (monthViewMonth > 12) { monthViewMonth = 1; monthViewYear++; }
+      loadMonthView(monthViewYear, monthViewMonth);
+    });
+    if (btnCurrM) btnCurrM.addEventListener('click', () => {
+      const now = new Date();
+      monthViewYear = now.getFullYear();
+      monthViewMonth = now.getMonth() + 1;
+      loadMonthView(monthViewYear, monthViewMonth);
+    });
+
+    const btnPrevY = document.getElementById('btn-prev-year');
+    const btnNextY = document.getElementById('btn-next-year');
+    const btnCurrY = document.getElementById('btn-current-year');
+    if (btnPrevY) btnPrevY.addEventListener('click', () => { yaagViewYear--; loadYaagView(yaagViewYear); });
+    if (btnNextY) btnNextY.addEventListener('click', () => { yaagViewYear++; loadYaagView(yaagViewYear); });
+    if (btnCurrY) btnCurrY.addEventListener('click', () => { yaagViewYear = new Date().getFullYear(); loadYaagView(yaagViewYear); });
+
+    const modeSelector = document.getElementById('yaag-mode-selector');
+    if (modeSelector) {
+      modeSelector.querySelectorAll('.grid-view-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          modeSelector.querySelectorAll('.grid-view-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          yaagColorMode = btn.dataset.yaagMode || 'category';
+          loadYaagView(yaagViewYear);
+        });
+      });
+    }
+  }
+
+  // --- Plugin 2: Sleep Regularity & Chronotype Lab ---
+  async function loadSleepLab(days = 30) {
+    const kpiGrid = document.getElementById('sleep-kpi-grid');
+    const ribbonsList = document.getElementById('sleep-ribbons-list');
+    if (!kpiGrid || !ribbonsList) return;
+
+    try {
+      const res = await fetch(`/api/plugins/circadian_sleep/summary?days=${days}&date=${encodeURIComponent(currentDate)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      kpiGrid.innerHTML = `
+        <div class="sleep-kpi-card">
+          <span class="sleep-kpi-label">Sleep Regularity (SRI)</span>
+          <span class="sleep-kpi-value" style="color: var(--accent-cyan);">${data.sri_score}<span style="font-size:13px; color:var(--text-muted);">/100</span></span>
+          <span class="sleep-kpi-sub">${data.sri_status}</span>
+        </div>
+        <div class="sleep-kpi-card">
+          <span class="sleep-kpi-label">Avg Sleep & Debt</span>
+          <span class="sleep-kpi-value">${data.avg_sleep_hours}h <span style="font-size:13px; color:${data.sleep_debt_hours > 0 ? 'var(--accent-red)' : 'var(--accent-green)'};">(${data.sleep_debt_hours > 0 ? '-' : '+'}${Math.abs(data.sleep_debt_hours)}h)</span></span>
+          <span class="sleep-kpi-sub">Target: ${data.target_sleep_hours}h/night · Naps: ${data.total_nap_hours}h total</span>
+        </div>
+        <div class="sleep-kpi-card">
+          <span class="sleep-kpi-label">Social Jetlag</span>
+          <span class="sleep-kpi-value">${data.social_jetlag_hours}h <span style="font-size:13px; color:var(--text-muted);">(${data.social_jetlag_minutes}m)</span></span>
+          <span class="sleep-kpi-sub">Wkday ${data.weekday_sleep_midpoint} vs Wkend ${data.weekend_sleep_midpoint}</span>
+        </div>
+        <div class="sleep-kpi-card">
+          <span class="sleep-kpi-label">Chronotype & Peak Focus</span>
+          <span class="sleep-kpi-value" style="font-size:17px;">${data.chronotype}</span>
+          <span class="sleep-kpi-sub">Peak Focus: ${data.peak_focus_window}</span>
+        </div>
+      `;
+
+      const timeline = data.nightly_timeline || [];
+      if (timeline.length === 0) {
+        ribbonsList.innerHTML = '<div class="loading-placeholder">No sleep logs found in this window.</div>';
+        return;
+      }
+
+      ribbonsList.innerHTML = timeline.map(day => {
+        const segs = day.mask.map(m => {
+          if (m === 1) return '<div class="sleep-seg is-sleep"></div>';
+          if (m === 2) return '<div class="sleep-seg is-nap"></div>';
+          return '<div class="sleep-seg"></div>';
+        }).join('');
+        return `
+          <div class="sleep-ribbon-row">
+            <span class="sleep-ribbon-date">${day.date.slice(5)} ${day.weekday_short}</span>
+            <div class="sleep-ribbon-bar">${segs}</div>
+            <span class="sleep-ribbon-hrs">${day.total_rest_hours}h</span>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      console.warn('Sleep Lab load error:', e);
+    }
+  }
+
+  function initCircadianSleepLab() {
+    const winSel = document.getElementById('sleep-window-selector');
+    if (winSel) {
+      winSel.querySelectorAll('.grid-view-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          winSel.querySelectorAll('.grid-view-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          sleepLabDays = parseInt(btn.dataset.sleepDays || '30', 10);
+          loadSleepLab(sleepLabDays);
+        });
+      });
+    }
+    const btnRefresh = document.getElementById('btn-refresh-sleep-lab');
+    if (btnRefresh) {
+      btnRefresh.addEventListener('click', () => loadSleepLab(sleepLabDays));
+    }
+  }
+
+  // --- Plugin 3: Text-Expander & Tag Macro Engine ---
+  async function loadTagMacros() {
+    try {
+      const res = await fetch('/api/plugins/tag_macros/macros');
+      if (!res.ok) return;
+      tagMacrosState = await res.json();
+    } catch (e) {
+      console.warn('Failed to load tag macros:', e);
+    }
+  }
+
+  function applyTagMacrosOnSave(text) {
+    if (!text || !activePluginIds.has('tag_macros')) return text;
+    let out = text.trim();
+    const macros = tagMacrosState.macros || [];
+    const rules = tagMacrosState.auto_rules || [];
+    const cfg = tagMacrosState.config || {};
+
+    // 1. Exact shorthand trigger expansion
+    const lowerOut = out.toLowerCase();
+    for (const m of macros) {
+      if (m.trigger && lowerOut === m.trigger.toLowerCase()) {
+        out = m.expansion;
+        break;
+      }
+    }
+
+    // 2. Deterministic keyword auto-tagging
+    if (cfg.auto_tag_on_save !== false) {
+      const lowerNow = out.toLowerCase();
+      for (const r of rules) {
+        if (r.keyword && r.append_tags && lowerNow.includes(r.keyword.toLowerCase())) {
+          const tagsToAdd = r.append_tags.split(/\s+/).filter(Boolean);
+          for (const t of tagsToAdd) {
+            const normTag = t.startsWith('#') ? t : `#${t}`;
+            if (!out.toLowerCase().includes(normTag.toLowerCase())) {
+              out += ` ${normTag}`;
+            }
+          }
+        }
+      }
+    }
+    return out.trim();
+  }
+
+  function openMacroEditorModal() {
+    const modal = document.getElementById('macro-editor-modal');
+    const macroList = document.getElementById('macro-rows-list');
+    const ruleList = document.getElementById('autorule-rows-list');
+    if (!modal || !macroList || !ruleList) return;
+
+    const renderMacroRow = (trigger = '', expansion = '') => {
+      const row = document.createElement('div');
+      row.className = 'macro-row-item';
+      row.innerHTML = `
+        <input type="text" class="macro-trig-in" value="${escapeHtml(trigger)}" placeholder="Trigger (e.g. gym)">
+        <input type="text" class="macro-exp-in" value="${escapeHtml(expansion)}" placeholder="Expansion (e.g. Workout #gym #exercise)">
+        <button type="button" class="btn-del-macro" title="Delete">&times;</button>
+      `;
+      row.querySelector('.btn-del-macro').addEventListener('click', () => row.remove());
+      return row;
+    };
+
+    const renderRuleRow = (keyword = '', append_tags = '') => {
+      const row = document.createElement('div');
+      row.className = 'macro-row-item';
+      row.innerHTML = `
+        <input type="text" class="rule-kw-in" value="${escapeHtml(keyword)}" placeholder="Keyword (e.g. lecture)">
+        <input type="text" class="rule-tags-in" value="${escapeHtml(append_tags)}" placeholder="Auto-tags (e.g. #study)">
+        <button type="button" class="btn-del-macro" title="Delete">&times;</button>
+      `;
+      row.querySelector('.btn-del-macro').addEventListener('click', () => row.remove());
+      return row;
+    };
+
+    macroList.innerHTML = '';
+    (tagMacrosState.macros || []).forEach(m => macroList.appendChild(renderMacroRow(m.trigger, m.expansion)));
+    ruleList.innerHTML = '';
+    (tagMacrosState.auto_rules || []).forEach(r => ruleList.appendChild(renderRuleRow(r.keyword, r.append_tags)));
+
+    const btnAddMacro = document.getElementById('btn-add-macro-row');
+    const btnAddRule = document.getElementById('btn-add-autorule-row');
+    if (btnAddMacro) btnAddMacro.onclick = () => macroList.appendChild(renderMacroRow());
+    if (btnAddRule) btnAddRule.onclick = () => ruleList.appendChild(renderRuleRow());
+
+    modal.classList.remove('hidden');
+  }
+
+  function initTagMacrosEngine() {
+    // Spacebar live expansion inside Daily Timeline & Weekly Grid inputs
+    const handleSpaceExpand = (e) => {
+      if (e.key !== ' ' || !activePluginIds.has('tag_macros')) return;
+      const cfg = tagMacrosState.config || {};
+      if (cfg.expand_on_space === false) return;
+
+      const inp = e.target;
+      if (!inp || inp.tagName !== 'INPUT') return;
+      if (!inp.classList.contains('block-input') && !inp.classList.contains('weekly-input')) return;
+
+      const val = inp.value.trim().toLowerCase();
+      if (!val) return;
+      const match = (tagMacrosState.macros || []).find(m => m.trigger && m.trigger.toLowerCase() === val);
+      if (match) {
+        e.preventDefault();
+        inp.value = match.expansion + ' ';
+      }
+    };
+
+    document.addEventListener('keydown', handleSpaceExpand);
+
+    const modal = document.getElementById('macro-editor-modal');
+    const btnClose = document.getElementById('btn-close-macro-editor');
+    const btnCancel = document.getElementById('btn-cancel-macros');
+    const btnSave = document.getElementById('btn-save-macros');
+
+    if (btnClose) btnClose.addEventListener('click', () => modal && modal.classList.add('hidden'));
+    if (btnCancel) btnCancel.addEventListener('click', () => modal && modal.classList.add('hidden'));
+
+    if (btnSave) {
+      btnSave.addEventListener('click', async () => {
+        const macros = [];
+        document.querySelectorAll('#macro-rows-list .macro-row-item').forEach(row => {
+          const trigger = row.querySelector('.macro-trig-in')?.value.trim();
+          const expansion = row.querySelector('.macro-exp-in')?.value.trim();
+          if (trigger && expansion) macros.push({ trigger, expansion });
+        });
+        const auto_rules = [];
+        document.querySelectorAll('#autorule-rows-list .macro-row-item').forEach(row => {
+          const keyword = row.querySelector('.rule-kw-in')?.value.trim();
+          const append_tags = row.querySelector('.rule-tags-in')?.value.trim();
+          if (keyword && append_tags) auto_rules.push({ keyword, append_tags });
+        });
+
+        try {
+          const res = await fetch('/api/plugins/tag_macros/macros', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ macros, auto_rules })
+          });
+          if (res.ok) {
+            const saved = await res.json();
+            tagMacrosState.macros = saved.macros || [];
+            tagMacrosState.auto_rules = saved.auto_rules || [];
+            if (modal) modal.classList.add('hidden');
+            showToast('Macros & Auto-Tag rules saved!');
+          }
+        } catch (err) {
+          showToast('Failed to save macros: ' + err.message);
+        }
+      });
     }
   }
 
@@ -4923,6 +5384,10 @@
     initAnalyticsTooltips();
     initSettingsModal();
     initPluginConfigModal();
+    initCalendarHorizons();
+    initCircadianSleepLab();
+    initTagMacrosEngine();
+    await syncPluginUIState();
     await loadCategories();
 
     const urlParams = new URLSearchParams(window.location.search);

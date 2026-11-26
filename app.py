@@ -82,10 +82,8 @@ def ensure_data_initialized():
 
     # 5. timetable_template.json
     if not os.path.exists(TIMETABLE_FILE):
-        sample_tt = os.path.join(DEFAULTS_DIR, "timetable_template.sample.json")
-        if os.path.exists(sample_tt):
-            import shutil
-            shutil.copyfile(sample_tt, TIMETABLE_FILE)
+        with open(TIMETABLE_FILE, "w", encoding="utf-8") as f:
+            json.dump({d: [] for d in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]}, f, indent=2)
 
     # 6. course_targets.json
     if not os.path.exists(COURSE_TARGETS_FILE):
@@ -551,34 +549,9 @@ def save_timetable_template(template: Dict[str, list]):
         print(f"Error saving timetable template: {e}")
 
 def get_ghost_entries_for_date(date_str: str) -> Dict[int, dict]:
-    """Returns ghost template entries mapped by block_index for a specific date."""
-    try:
-        dt = datetime.date.fromisoformat(date_str)
-        day_name = dt.strftime("%A")
-    except Exception:
-        return {}
-
-    template = load_timetable_template()
-    day_entries = template.get(day_name, [])
-    ghost_map = {}
-    for item in day_entries:
-        start_b = int(item.get("start_block", 0))
-        end_b = int(item.get("end_block", start_b))
-        entry_text = str(item.get("entry", "")).strip()
-        if not entry_text:
-            continue
-        cat_code, _ = parse_entry(entry_text)
-        cat_info = CATEGORY_INFO.get(cat_code, CATEGORY_INFO[-1])
-        for b in range(max(0, start_b), min(48, end_b + 1)):
-            ghost_map[b] = {
-                "block_index": b,
-                "entry": entry_text,
-                "category_code": cat_code,
-                "category_name": cat_info["name"],
-                "category_color": cat_info["color"],
-                "is_ghost": True
-            }
-    return ghost_map
+    """Returns ghost template entries mapped by block_index for a specific date (disabled)."""
+    # Timetable ghost suggestions disabled per user request
+    return {}
 
 def load_course_targets() -> Dict[str, float]:
     """Load weekly target hours per course/tag from course_targets.json."""

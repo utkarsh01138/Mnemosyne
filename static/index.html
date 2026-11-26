@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=5.3">
+  <link rel="stylesheet" href="/static/style.css?v=5.5">
 </head>
 <body>
   <!-- Top App Bar / Navigation -->
@@ -44,28 +44,10 @@
         <span class="btn-label">Search</span>
       </button>
 
-      <!-- Keyboard Shortcuts Help Trigger -->
-      <button id="btn-open-shortcuts" class="tool-btn" title="Keyboard Shortcuts Reference (Hotkey: ?)">
-        <span class="icon">⌨️</span>
-        <span class="btn-label">Shortcuts</span>
-      </button>
-
       <!-- Tag Directory Trigger -->
       <button id="btn-open-tag-directory" class="tool-btn" title="Tag Directory: Browse all tags by Category Folder">
         <span class="icon">📁</span>
         <span class="btn-label">Tags</span>
-      </button>
-
-      <!-- Timetable Template Trigger -->
-      <button id="btn-open-timetable" class="tool-btn" title="University Timetable & Recurring Templates">
-        <span class="icon">📅</span>
-        <span class="btn-label">Timetable</span>
-      </button>
-
-      <!-- Sync to Obsidian Journal Trigger -->
-      <button id="btn-sync-obsidian" class="tool-btn" title="Sync Today's Log directly to Obsidian 07_Journals">
-        <span class="icon">📓</span>
-        <span class="btn-label">Obsidian</span>
       </button>
 
       <!-- Settings & Preferences Trigger -->
@@ -74,8 +56,8 @@
         <span class="btn-label">Settings</span>
       </button>
 
-      <!-- Vim Mode Status Pill -->
-      <div id="vim-status-pill" class="status-pill status-vim" title="Vim Grid Mode: Alt+V to toggle">
+      <!-- Vim Mode Status Pill (visible only when Vim mode is active) -->
+      <div id="vim-status-pill" class="status-pill status-vim" title="Vim Grid Mode: Alt+V to toggle" style="display:none;">
         <span id="vim-status-text">NORMAL</span>
       </div>
 
@@ -143,9 +125,6 @@
           <span class="blocks-summary" id="timeline-summary">48 Blocks · 24.0 Hours</span>
         </div>
         <div class="timeline-actions">
-          <button id="btn-open-timetable-timeline" class="tool-btn small-btn" title="Configure Recurring University Timetable">
-            <span class="icon">🗓️</span> Timetable
-          </button>
           <button id="btn-quick-fill-lastweek" class="tool-btn small-btn" title="Copy full day's activities from same weekday last week">
             <span class="icon">⚡</span> Fill Last Week
           </button>
@@ -191,6 +170,15 @@
           <button class="ws-tab" data-pane="pane-stats">
             <span class="tab-icon">📈</span> Breakdown
           </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-month" data-plugin-id="calendar_horizons">
+            <span class="tab-icon">📅</span> Month
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-yaag" data-plugin-id="calendar_horizons">
+            <span class="tab-icon">🗓️</span> YAAG
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-sleep-lab" data-plugin-id="circadian_sleep">
+            <span class="tab-icon">🌙</span> Sleep Lab
+          </button>
         </div>
       </div>
 
@@ -211,9 +199,6 @@
           </div>
           <div class="subbar-tools">
             <span class="pane-hint">Click any cell to edit or jump timeline</span>
-            <button id="btn-open-timetable-weekly" class="tool-btn small-btn" title="Configure Recurring University Timetable Templates">
-              <span class="icon">🗓️</span> Timetable
-            </button>
             <button id="btn-refresh-week" class="tool-btn small-btn" title="Reload Weekly Grid">
               <span class="icon">↻</span>
             </button>
@@ -478,6 +463,83 @@
               <code class="obsidian-path">Obsidian Stuff/Notes/07_Journals</code>
               <p id="obsidian-sync-msg" class="obsidian-sync-msg">Logs can be automatically synchronized into your daily journal note with checklist completion.</p>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plugin Pane: Month Calendar View (Calendar Horizons) -->
+      <div class="workspace-pane" id="pane-month">
+        <div class="pane-subbar">
+          <div class="subbar-nav">
+            <button id="btn-prev-month" class="nav-btn small-btn">◀ Prev</button>
+            <span id="month-view-label" class="weekly-range-badge">Month Year</span>
+            <button id="btn-current-month" class="nav-btn small-btn today-btn">This Month</button>
+            <button id="btn-next-month" class="nav-btn small-btn">Next ▶</button>
+          </div>
+          <div class="subbar-tools" id="month-summary-stats">
+            <span class="pane-hint">Click any day tile to jump to Daily Timeline</span>
+          </div>
+        </div>
+        <div class="month-calendar-container">
+          <div class="month-weekdays-header" id="month-weekdays-header"></div>
+          <div class="month-calendar-grid" id="month-calendar-grid">
+            <div class="loading-placeholder">Loading Month View...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plugin Pane: Year At A Glance / YAAG (Calendar Horizons) -->
+      <div class="workspace-pane" id="pane-yaag">
+        <div class="pane-subbar">
+          <div class="subbar-nav">
+            <button id="btn-prev-year" class="nav-btn small-btn">◀ Prev</button>
+            <span id="yaag-year-label" class="weekly-range-badge">2026</span>
+            <button id="btn-current-year" class="nav-btn small-btn today-btn">This Year</button>
+            <button id="btn-next-year" class="nav-btn small-btn">Next ▶</button>
+          </div>
+          <div class="grid-view-selector" id="yaag-mode-selector">
+            <button class="grid-view-btn active" data-yaag-mode="category" title="Color tiles by dominant category">Category Mode</button>
+            <button class="grid-view-btn" data-yaag-mode="density" title="Color tiles by hours logged intensity">Density Mode</button>
+          </div>
+          <div class="subbar-tools" id="yaag-summary-stats"></div>
+        </div>
+        <div class="yaag-container" id="yaag-container">
+          <div class="loading-placeholder">Loading Year At A Glance...</div>
+        </div>
+      </div>
+
+      <!-- Plugin Pane: Sleep Regularity & Chronotype Lab (Circadian Sleep) -->
+      <div class="workspace-pane" id="pane-sleep-lab">
+        <div class="pane-subbar">
+          <div class="subbar-nav">
+            <span class="pane-title-badge">🌙 Sleep Regularity & Chronotype Lab</span>
+          </div>
+          <div class="grid-view-selector" id="sleep-window-selector">
+            <button class="grid-view-btn" data-sleep-days="14">14 Days</button>
+            <button class="grid-view-btn active" data-sleep-days="30">30 Days</button>
+            <button class="grid-view-btn" data-sleep-days="60">60 Days</button>
+            <button class="grid-view-btn" data-sleep-days="90">90 Days</button>
+          </div>
+          <div class="subbar-tools">
+            <button id="btn-refresh-sleep-lab" class="tool-btn small-btn" title="Refresh Sleep Lab">↻ Refresh</button>
+          </div>
+        </div>
+        <div class="sleep-lab-scroll">
+          <div class="sleep-kpi-grid" id="sleep-kpi-grid">
+            <div class="loading-placeholder">Analyzing circadian telemetry...</div>
+          </div>
+          <div class="sleep-ribbon-section">
+            <div class="section-title-row">
+              <h3 class="section-title">🛌 24-Hour Nightly Sleep & Nap Ribbon</h3>
+              <div class="sleep-legend">
+                <span class="legend-item"><span class="swatch sleep-swatch"></span> #sleep</span>
+                <span class="legend-item"><span class="swatch nap-swatch"></span> #nap</span>
+              </div>
+            </div>
+            <div class="sleep-ribbon-axis">
+              <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+            </div>
+            <div class="sleep-ribbons-list" id="sleep-ribbons-list"></div>
           </div>
         </div>
       </div>
@@ -853,60 +915,6 @@
     </div>
   </div>
 
-  <!-- University Timetable & Templates Modal -->
-  <div id="timetable-modal" class="modal-backdrop hidden">
-    <div class="modal-card timetable-modal-card">
-      <div class="modal-header">
-        <div class="modal-title">
-          <h3>📅 University Timetable & Ghost Infill</h3>
-          <p>Configure recurring weekly classes for SNU semester courses to auto-suggest on empty blocks</p>
-        </div>
-        <button id="btn-close-timetable" class="modal-close-btn">&times;</button>
-      </div>
-
-      <div class="modal-body timetable-body">
-        <div class="timetable-day-selector" id="timetable-day-selector">
-          <button class="tt-day-btn active" data-day="Monday">Monday</button>
-          <button class="tt-day-btn" data-day="Tuesday">Tuesday</button>
-          <button class="tt-day-btn" data-day="Wednesday">Wednesday</button>
-          <button class="tt-day-btn" data-day="Thursday">Thursday</button>
-          <button class="tt-day-btn" data-day="Friday">Friday</button>
-          <button class="tt-day-btn" data-day="Saturday">Saturday</button>
-          <button class="tt-day-btn" data-day="Sunday">Sunday</button>
-        </div>
-
-        <div class="tt-helper-banner">
-          <span>💡 <strong>Tip:</strong> Slots added here automatically appear as faint ghost infill (<code>👻 GHOST</code>) on unfilled blocks on this day. Press <kbd>Enter</kbd> or click Accept to log them into your permanent record.</span>
-        </div>
-
-        <div class="tt-quick-courses-row">
-          <span class="tt-quick-lbl">Quick Add Course:</span>
-          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="CSD1001" data-tag="csd1001">+ CSD1001</button>
-          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="MAT1003" data-tag="mat1003">+ MAT1003</button>
-          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="PHY1011" data-tag="phy1011">+ PHY1011</button>
-          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="ECE1001" data-tag="ece1001">+ ECE1001</button>
-          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="SNS1001" data-tag="sns1001">+ SNS1001</button>
-          <button type="button" class="tool-btn small-btn tt-quick-add" data-code="SOE4801" data-tag="soe4801">+ SOE4801</button>
-        </div>
-
-        <div class="timetable-slots-container">
-          <div class="timetable-slots-header">
-            <h4 id="tt-active-day-heading">Monday Scheduled Classes</h4>
-            <button id="btn-add-timetable-slot" class="tool-btn small-btn">+ Add Custom Slot</button>
-          </div>
-          <div id="timetable-slots-list" class="timetable-slots-list">
-            <!-- Slots rendered by JS -->
-          </div>
-        </div>
-
-        <div class="timetable-actions">
-          <button id="btn-save-timetable" class="btn-primary-action">Save Timetable Templates</button>
-          <button id="btn-cancel-timetable" class="batch-btn cancel-btn">Close</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Course Targets Editor Modal -->
   <div id="course-targets-modal" class="modal-backdrop hidden">
     <div class="modal-card course-targets-card">
@@ -1184,6 +1192,39 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=5.3"></script>
+  <!-- Text-Expander & Tag Macro Editor Modal -->
+  <div id="macro-editor-modal" class="modal-backdrop hidden">
+    <div class="modal-card plugin-config-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <h3>⚡ Text-Expander & Tag Macros</h3>
+          <p>Define instant shorthand triggers and deterministic keyword auto-tags</p>
+        </div>
+        <button id="btn-close-macro-editor" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body macro-editor-body">
+        <div class="macro-section">
+          <div class="macro-section-head">
+            <h4>Shorthand Expansions (Triggered on Spacebar)</h4>
+            <button type="button" id="btn-add-macro-row" class="tool-btn small-btn">+ Add Macro</button>
+          </div>
+          <div id="macro-rows-list" class="macro-rows-list"></div>
+        </div>
+        <div class="macro-section" style="margin-top: 16px;">
+          <div class="macro-section-head">
+            <h4>Auto-Tag Keyword Rules (Applied on Save)</h4>
+            <button type="button" id="btn-add-autorule-row" class="tool-btn small-btn">+ Add Rule</button>
+          </div>
+          <div id="autorule-rows-list" class="macro-rows-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer settings-footer">
+        <button id="btn-save-macros" class="btn-primary-action">Save Macros & Rules</button>
+        <button id="btn-cancel-macros" class="batch-btn cancel-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/script.js?v=5.5"></script>
 </body>
 </html>
