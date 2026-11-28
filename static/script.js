@@ -1437,6 +1437,37 @@
     }
   }
 
+  function showPaneLoader(paneId, title = 'Computing Telemetry...', subtitle = 'Processing longitudinal data') {
+    const pane = document.getElementById(paneId);
+    if (!pane) return;
+    let overlay = pane.querySelector('.pane-loading-overlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.className = 'pane-loading-overlay';
+      overlay.innerHTML = `
+        <div class="pane-loading-card">
+          <div class="mnemosyne-spinner"></div>
+          <div class="pane-loading-title"></div>
+          <div class="pane-loading-sub"></div>
+          <div class="pane-loading-bar"></div>
+        </div>
+      `;
+      pane.appendChild(overlay);
+    }
+    const titleEl = overlay.querySelector('.pane-loading-title');
+    const subEl = overlay.querySelector('.pane-loading-sub');
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = subtitle;
+    overlay.style.display = 'flex';
+  }
+
+  function hidePaneLoader(paneId) {
+    const pane = document.getElementById(paneId);
+    if (!pane) return;
+    const overlay = pane.querySelector('.pane-loading-overlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+
   // ==========================================================================
   // Pane 1: Weekly Spreadsheet Matrix Grid (The Google Sheets Experience)
   // ==========================================================================
@@ -1813,10 +1844,13 @@
   }
 
   function updateHeatmapImage() {
+    showPaneLoader('pane-heatmap', 'Rendering Seaborn Heatmap...', `Aggregating ${heatmapRange} longitudinal matrix`);
     let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&theme=${encodeURIComponent(currentHeatmapTheme)}&t=${Date.now()}`;
     if (heatmapCategoryFilter !== null) {
       url += `&category=${heatmapCategoryFilter}`;
     }
+    heatmapImage.onload = () => hidePaneLoader('pane-heatmap');
+    heatmapImage.onerror = () => hidePaneLoader('pane-heatmap');
     heatmapImage.src = url;
     loadHeatmapMatrix();
   }
@@ -1921,6 +1955,7 @@
   // Pane 3: Last Week Recurrence Inspector (Compare & 1-Click Copy)
   // ==========================================================================
   async function loadLastWeekComparison(dateStr) {
+    showPaneLoader('pane-lastweek', 'Loading Last Week Comparison...', `Comparing ${dateStr} against 7 days prior`);
     try {
       const res = await fetch(`/api/last-week?date=${encodeURIComponent(dateStr)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1928,6 +1963,8 @@
       renderLastWeekComparison(data);
     } catch (err) {
       console.error('Failed to load last week comparison:', err);
+    } finally {
+      hidePaneLoader('pane-lastweek');
     }
   }
 
@@ -2056,18 +2093,23 @@
   // ==========================================================================
   async function loadStatsBreakdown(dateStr, range) {
     activeStatRange = range;
+    showPaneLoader('pane-stats', 'Crunching Longitudinal Breakdown...', 'Computing focus ratios, pacing & chronobiology');
     try {
       const res = await fetch(`/api/stats?date=${encodeURIComponent(dateStr)}&range=${range}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       renderStatsBreakdown(data);
+      await Promise.all([
+        loadCoursePacing(dateStr),
+        loadChronobiology(dateStr),
+        loadExtendedStats(dateStr)
+      ]);
+      initAnalyticsTooltips();
     } catch (err) {
       console.error('Failed to load stats breakdown:', err);
+    } finally {
+      hidePaneLoader('pane-stats');
     }
-    loadCoursePacing(dateStr);
-    loadChronobiology(dateStr);
-    loadExtendedStats(dateStr);
-    initAnalyticsTooltips();
   }
 
   function renderStatsBreakdown(data) {
@@ -4951,6 +4993,7 @@
     const statsEl = document.getElementById('month-summary-stats');
     if (!grid) return;
 
+    showPaneLoader('pane-month', 'Building Month Horizon...', `Aggregating 48-block barcodes for ${year}-${String(month).padStart(2, '0')}`);
     try {
       const res = await fetch(`/api/plugins/calendar_horizons/month?year=${year}&month=${month}`);
       if (!res.ok) return;
@@ -5016,6 +5059,8 @@
       });
     } catch (e) {
       console.warn('Month View load error:', e);
+    } finally {
+      hidePaneLoader('pane-month');
     }
   }
 
@@ -5025,6 +5070,7 @@
     const statsEl = document.getElementById('yaag-summary-stats');
     if (!container) return;
 
+    showPaneLoader('pane-yaag', `Computing ${year} Year At A Glance...`, 'Vectorizing 365 days & computing longitudinal streaks');
     try {
       const res = await fetch(`/api/plugins/calendar_horizons/year?year=${year}`);
       if (!res.ok) return;
@@ -5087,6 +5133,8 @@
       });
     } catch (e) {
       console.warn('YAAG load error:', e);
+    } finally {
+      hidePaneLoader('pane-yaag');
     }
   }
 
@@ -5137,6 +5185,7 @@
     const ribbonsList = document.getElementById('sleep-ribbons-list');
     if (!kpiGrid || !ribbonsList) return;
 
+    showPaneLoader('pane-sleep-lab', 'Analyzing Circadian Rhythms...', `Computing SRI, social jetlag & ${days}-day sleep ribbons`);
     try {
       const res = await fetch(`/api/plugins/circadian_sleep/summary?days=${days}&date=${encodeURIComponent(currentDate)}`);
       if (!res.ok) return;
@@ -5187,6 +5236,8 @@
       }).join('');
     } catch (e) {
       console.warn('Sleep Lab load error:', e);
+    } finally {
+      hidePaneLoader('pane-sleep-lab');
     }
   }
 
