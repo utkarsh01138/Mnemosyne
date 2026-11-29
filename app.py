@@ -2171,6 +2171,8 @@ class GitSaverProxy:
             return await p.execute_sync_now()
         return False, "Git sync plugin is not active"
 
+    _execute_git_sync = execute_git_sync
+
 git_saver = GitSaverProxy()
 
 # Mount static folder
@@ -2409,7 +2411,7 @@ async def trigger_git_sync():
             "status": "disabled",
             "message": "Git auto-save is disabled in Settings to protect private data from public commits."
         }
-    await git_saver._execute_git_sync()
+    await git_saver.execute_git_sync()
     return {
         "enabled": True,
         "status": git_saver.status,

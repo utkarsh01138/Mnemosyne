@@ -8,6 +8,14 @@
   "configurable": true,
   "settings_schema": [
     {
+      "key": "repo_dir",
+      "type": "string",
+      "label": "Repository Directory Path",
+      "description": "Path to the repository to auto-commit and push (default: data)",
+      "default": "data",
+      "placeholder": "data"
+    },
+    {
       "key": "remote",
       "type": "string",
       "label": "Git Remote Name",

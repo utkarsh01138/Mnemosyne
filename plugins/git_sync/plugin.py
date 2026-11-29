@@ -39,7 +39,21 @@ class GitSyncPlugin(BasePlugin):
         self._lock = asyncio.Lock()
 
     def register(self, app: FastAPI, data_engine: Any, plugin_config: Dict[str, Any], global_config: Dict[str, Any]) -> None:
-        self.repo_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        data_dir = getattr(data_engine, "data_dir", os.path.join(base_dir, "data"))
+
+        # Default to decoupled private user data repository (data/) if it's a git repo
+        configured_dir = str(plugin_config.get("repo_dir", "")).strip()
+        if configured_dir:
+            cand = configured_dir if os.path.isabs(configured_dir) else os.path.abspath(os.path.join(base_dir, configured_dir))
+            if os.path.isdir(cand):
+                self.repo_dir = cand
+            else:
+                self.repo_dir = os.path.abspath(data_dir) if os.path.isdir(os.path.join(data_dir, ".git")) else base_dir
+        elif os.path.isdir(os.path.join(data_dir, ".git")):
+            self.repo_dir = os.path.abspath(data_dir)
+        else:
+            self.repo_dir = base_dir
         
         # Load user settings from plugin_config
         self.remote = str(plugin_config.get("remote", "origin")).strip() or "origin"
@@ -84,6 +98,24 @@ class GitSyncPlugin(BasePlugin):
 
     def on_settings_update(self, new_config: Dict[str, Any]) -> None:
         """Update worker configuration dynamically without restarting."""
+        if "repo_dir" in new_config and new_config["repo_dir"]:
+            cand = str(new_config["repo_dir"]).strip()
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            norm_cand = cand if os.path.isabs(cand) else os.path.abspath(os.path.join(base_dir, cand))
+            if os.path.isdir(norm_cand):
+                self.repo_dir = norm_cand
+                if self.git_bin:
+                    try:
+                        chk = subprocess.run(
+                            [self.git_bin, "rev-parse", "--is-inside-work-tree"],
+                            cwd=self.repo_dir,
+                            capture_output=True,
+                            text=True,
+                            timeout=5
+                        )
+                        self.is_git_repo = (chk.returncode == 0 and "true" in chk.stdout.lower())
+                    except Exception:
+                        self.is_git_repo = False
         if "remote" in new_config and new_config["remote"]:
             self.remote = str(new_config["remote"]).strip()
         if "branch" in new_config and new_config["branch"]:
