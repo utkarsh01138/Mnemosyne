@@ -96,14 +96,28 @@ def perform_sync(date_str: str, engine: Any, vault_dir: str, data_dir: str) -> d
         for t in b.get("all_tags", []):
             tag_counts[t] += 1
     
+    custom_tags_path = os.path.join(data_dir, "tags_custom.json")
+    priority_tags = {"projects", "coding", "study", "work", "math"}
+    if os.path.isfile(custom_tags_path):
+        try:
+            with open(custom_tags_path, "r", encoding="utf-8-sig") as f:
+                custom_map = json.load(f)
+            if isinstance(custom_map, dict):
+                for t_name, c_code in custom_map.items():
+                    if c_code in (1, 2, 3):
+                        priority_tags.add(str(t_name).lstrip("#").lower())
+        except Exception:
+            pass
+
     coursework_bullets = []
-    course_tags = ["csd1001", "mat1003", "ece1001", "phy1011", "soe4801", "sns1001", "projects", "coding"]
-    for ct in course_tags:
-        if ct in tag_counts:
-            coursework_bullets.append(f"- **#{ct}**: {tag_counts[ct] * 0.5:.1f}h")
-    
+    seen_tags = set()
+    for t in sorted(priority_tags):
+        if t in tag_counts:
+            coursework_bullets.append(f"- **#{t}**: {tag_counts[t] * 0.5:.1f}h")
+            seen_tags.add(t)
+
     for t, cnt in sorted(tag_counts.items(), key=lambda x: -x[1]):
-        if t not in course_tags and cnt * 0.5 >= 1.0:
+        if t not in seen_tags and cnt * 0.5 >= 1.0:
             coursework_bullets.append(f"- **#{t}**: {cnt * 0.5:.1f}h")
 
     headlines = load_headlines(data_dir)

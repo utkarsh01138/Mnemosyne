@@ -1,378 +1,679 @@
 """
-Universal Timetable & Calendar Ingestion Plugin for Project Mnemosyne.
-Parses RFC 5545 .ics iCalendar feeds and files into the 48-block weekly timetable template.
-Cross-platform: Windows, macOS, Linux (zero non-standard external dependencies).
+Timetable & Routine Plugin for Project Mnemosyne.
+
+Provides:
+- Recurring weekly timetable events (sleep, meals, classes, routines) with overnight support
+- Habit / routine auto-detection from historical time logs
+- Punishment / suppression when a user rewrites or dismisses an auto-generated suggestion
+- Always-overwritable ghost suggestions on empty daily grid blocks
+- Optional RFC 5545 .ics calendar import into recurring events
 """
 import os
 import re
 import json
+import uuid
 import urllib.request
 import datetime
 import logging
 from typing import Dict, Any, List, Optional, Tuple
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from plugins.base import BasePlugin
 
 logger = logging.getLogger("mnemosyne.plugins.timetable_sync")
 
-DAYS_MAP = {
-    "MO": "Monday",
-    "TU": "Tuesday",
-    "WE": "Wednesday",
-    "TH": "Thursday",
-    "FR": "Friday",
-    "SA": "Saturday",
-    "SU": "Sunday"
-}
-
-DAY_INDEX_MAP = {
-    0: "Monday",
-    1: "Tuesday",
-    2: "Wednesday",
-    3: "Thursday",
-    4: "Friday",
-    5: "Saturday",
-    6: "Sunday"
-}
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
-def unfold_ics_lines(raw_text: str) -> List[str]:
-    """Unfold RFC 5545 folded lines (lines starting with space or tab continue the prior line)."""
-    lines: List[str] = []
-    for line in raw_text.splitlines():
-        if line.startswith(" ") or line.startswith("\t"):
-            if lines:
-                lines[-1] += line[1:]
+def block_to_time_str(block_index: int) -> str:
+    """Convert 0..47 block index to HH:MM (or 24:00 for 48)."""
+    if block_index == 48:
+        return "24:00"
+    b = max(0, min(47, int(block_index)))
+    total_mins = b * 30
+    return f"{total_mins // 60:02d}:{total_mins % 60:02d}"
+
+
+def expand_event_blocks_for_weekday(event: Dict[str, Any], weekday: str) -> List[int]:
+    """
+    Return all 0..47 block indices covered by an event on a given weekday.
+    Supports overnight events where end_block <= start_block (e.g. 23:00 -> 07:00).
+    """
+    days = event.get("days") or []
+    start_b = int(event.get("start_block", 0))
+    end_b = int(event.get("end_block", 0))
+    if not (0 <= start_b <= 47) or not (0 <= end_b <= 48):
+        return []
+
+    day_idx = WEEKDAYS.index(weekday) if weekday in WEEKDAYS else -1
+    if day_idx < 0:
+        return []
+    prev_weekday = WEEKDAYS[(day_idx - 1) % 7]
+
+    blocks: List[int] = []
+    if start_b < end_b:
+        if weekday in days:
+            blocks.extend(range(start_b, end_b))
+    elif start_b > end_b:
+        # Overnight wrap: start_b..47 on scheduled day, 0..end_b-1 on the next day
+        if weekday in days:
+            blocks.extend(range(start_b, 48))
+        if prev_weekday in days and end_b > 0:
+            blocks.extend(range(0, end_b))
+    else:
+        # Single-block fallback if start == end
+        if weekday in days:
+            blocks.append(start_b)
+    return blocks
+
+
+def _unfold_ics_lines(raw_text: str) -> List[str]:
+    raw_text = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+    unfolded: List[str] = []
+    for line in raw_text.split("\n"):
+        if line.startswith((" ", "\t")) and unfolded:
+            unfolded[-1] += line[1:]
         else:
-            lines.append(line)
-    return lines
+            unfolded.append(line)
+    return unfolded
 
 
-def parse_ics_datetime(val_str: str) -> Optional[Tuple[int, int, Optional[int]]]:
-    """
-    Extract (hour, minute, weekday_idx_or_None) from DTSTART/DTEND string.
-    Example formats:
-      20261124T093000Z
-      20261124T093000
-      T093000
-    """
-    m = re.search(r"(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})", val_str)
+def _parse_ics_datetime(dt_str: str) -> Optional[datetime.datetime]:
+    if not dt_str:
+        return None
+    clean = dt_str.strip().rstrip("Z")
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?", clean)
     if m:
-        year, month, day, hour, minute = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5))
-        try:
-            weekday = datetime.date(year, month, day).weekday()
-        except Exception:
-            weekday = None
-        return hour, minute, weekday
-
-    # Fallback: Time only format
-    m_time = re.search(r"T?(\d{2})(\d{2})", val_str)
-    if m_time:
-        hour, minute = int(m_time.group(1)), int(m_time.group(2))
-        return hour, minute, None
-
+        return datetime.datetime(
+            int(m.group(1)), int(m.group(2)), int(m.group(3)),
+            int(m.group(4)), int(m.group(5)), int(m.group(6) or 0)
+        )
     return None
 
 
-def calculate_block_range(start_h: int, start_m: int, end_h: int, end_m: int) -> Tuple[int, int]:
-    """
-    Map start/end hour and minute into Mnemosyne's 48-block indices (0 to 47).
-    Each block covers a 30-minute interval.
-    """
-    start_block = start_h * 2 + (1 if start_m >= 30 else 0)
-
-    total_end_minutes = end_h * 60 + end_m
-    total_start_minutes = start_h * 60 + start_m
-    if total_end_minutes <= total_start_minutes:
-        # Default minimum 1 block (30 mins) if duration is 0 or negative
-        total_end_minutes = total_start_minutes + 30
-
-    end_block = max(start_block, (total_end_minutes - 1) // 30)
-
-    # Clamp to [0, 47]
-    start_block = max(0, min(47, start_block))
-    end_block = max(start_block, min(47, end_block))
-    return start_block, end_block
-
-
-def parse_icalendar(ics_text: str, default_tag: str = "#study") -> Dict[str, List[Dict[str, Any]]]:
-    """
-    Parse VEVENT records from .ics content into recurring weekly template items.
-    Returns dictionary mapping 'Monday'..'Sunday' to lists of block entries.
-    """
-    weekly_schedule: Dict[str, List[Dict[str, Any]]] = {
-        "Monday": [], "Tuesday": [], "Wednesday": [], "Thursday": [],
-        "Friday": [], "Saturday": [], "Sunday": []
-    }
-
-    lines = unfold_ics_lines(ics_text)
+def parse_ics_to_events(ics_text: str, default_tag: str = "#study") -> List[Dict[str, Any]]:
+    """Parse RFC 5545 .ics text into TimetableSyncPlugin event objects."""
+    lines = _unfold_ics_lines(ics_text)
+    raw_events: List[Dict[str, str]] = []
     in_event = False
-    current_props: Dict[str, str] = {}
+    cur: Dict[str, str] = {}
 
     for line in lines:
-        line_clean = line.strip()
-        if line_clean == "BEGIN:VEVENT":
+        s = line.strip()
+        if s == "BEGIN:VEVENT":
             in_event = True
-            current_props = {}
-            continue
-        elif line_clean == "END:VEVENT":
-            if in_event and current_props:
-                _process_vevent(current_props, weekly_schedule, default_tag)
+            cur = {}
+        elif s == "END:VEVENT":
+            if in_event:
+                raw_events.append(cur)
             in_event = False
-            current_props = {}
-            continue
+            cur = {}
+        elif in_event and ":" in line:
+            key_part, val = line.split(":", 1)
+            prop = key_part.split(";")[0].upper().strip()
+            cur[prop] = val.strip()
 
-        if in_event and ":" in line_clean:
-            prop_header, prop_value = line_clean.split(":", 1)
-            # Property name can contain params, e.g. DTSTART;TZID=Asia/Kolkata
-            prop_name = prop_header.split(";")[0].upper().strip()
-            current_props[prop_name] = prop_value.strip()
-
-    # Sort each day's blocks by start_block
-    for day in weekly_schedule:
-        weekly_schedule[day].sort(key=lambda x: x["start_block"])
-
-    return weekly_schedule
-
-
-def _process_vevent(props: Dict[str, str], schedule: Dict[str, List[Dict[str, Any]]], default_tag: str):
-    summary = props.get("SUMMARY", "Event").replace("\\,", ",").replace("\\;", ";").strip()
-    location = props.get("LOCATION", "").replace("\\,", ",").replace("\\;", ";").strip()
-    dtstart_str = props.get("DTSTART", "")
-    dtend_str = props.get("DTEND", "")
-    rrule_str = props.get("RRULE", "")
-
-    if not dtstart_str:
-        return
-
-    start_parsed = parse_ics_datetime(dtstart_str)
-    if not start_parsed:
-        return
-    start_h, start_m, start_weekday = start_parsed
-
-    if dtend_str:
-        end_parsed = parse_ics_datetime(dtend_str)
-        if end_parsed:
-            end_h, end_m, _ = end_parsed
-        else:
-            end_h, end_m = start_h + 1, start_m
-    else:
-        end_h, end_m = start_h + 1, start_m
-
-    start_block, end_block = calculate_block_range(start_h, start_m, end_h, end_m)
-
-    # Build entry text
-    entry_parts = [summary]
-    if location:
-        entry_parts.append(f"@{location}")
-    if default_tag:
-        tag_clean = default_tag if default_tag.startswith("#") else f"#{default_tag}"
-        if tag_clean.lower() not in summary.lower():
-            entry_parts.append(tag_clean)
-
-    entry_text = " ".join(entry_parts)
-    slot_obj = {
-        "start_block": start_block,
-        "end_block": end_block,
-        "entry": entry_text
+    ics_day_map = {
+        "MO": "Monday", "TU": "Tuesday", "WE": "Wednesday", "TH": "Thursday",
+        "FR": "Friday", "SA": "Saturday", "SU": "Sunday"
     }
+    tag_suffix = f" {default_tag.strip()}" if default_tag and default_tag.strip() else ""
+    if tag_suffix and not default_tag.strip().startswith("#"):
+        tag_suffix = f" #{default_tag.strip()}"
 
-    # Determine which days of the week this event applies to
-    target_days: List[str] = []
+    grouped: Dict[Tuple[str, int, int], set] = {}
+    for ev in raw_events:
+        summary = ev.get("SUMMARY", "").strip()
+        if not summary:
+            continue
+        dt_start = _parse_ics_datetime(ev.get("DTSTART", ""))
+        dt_end = _parse_ics_datetime(ev.get("DTEND", ""))
+        if not dt_start:
+            continue
+        if not dt_end or dt_end <= dt_start:
+            dt_end = dt_start + datetime.timedelta(minutes=30)
 
-    if rrule_str:
-        # Check BYDAY parameter in RRULE
-        byday_match = re.search(r"BYDAY=([A-Z,]+)", rrule_str)
-        if byday_match:
-            days_tokens = byday_match.group(1).split(",")
-            for d in days_tokens:
-                d_code = d[-2:]  # handle e.g. 1MO, 2TU or just MO
-                if d_code in DAYS_MAP:
-                    target_days.append(DAYS_MAP[d_code])
+        start_b = (dt_start.hour * 60 + dt_start.minute) // 30
+        end_mins = dt_end.hour * 60 + dt_end.minute
+        end_b = (end_mins + 29) // 30
+        if end_b <= start_b:
+            end_b = start_b + 1
+        end_b = min(48, end_b)
 
-    if not target_days and start_weekday is not None:
-        target_days.append(DAY_INDEX_MAP[start_weekday])
+        days = set()
+        rrule = ev.get("RRULE", "")
+        if "BYDAY=" in rrule:
+            m = re.search(r"BYDAY=([A-Z,]+)", rrule)
+            if m:
+                for code in m.group(1).split(","):
+                    if code in ics_day_map:
+                        days.add(ics_day_map[code])
+        if not days:
+            days.add(WEEKDAYS[dt_start.weekday()])
 
-    for day in target_days:
-        if day in schedule:
-            schedule[day].append(dict(slot_obj))
+        title = summary if "#" in summary else f"{summary}{tag_suffix}".strip()
+        key = (title, start_b, end_b)
+        grouped.setdefault(key, set()).update(days)
+
+    result: List[Dict[str, Any]] = []
+    for (title, start_b, end_b), days_set in grouped.items():
+        ordered_days = [d for d in WEEKDAYS if d in days_set]
+        result.append({
+            "id": f"evt_{uuid.uuid4().hex[:10]}",
+            "title": title,
+            "days": ordered_days,
+            "start_block": start_b,
+            "end_block": end_b,
+            "source": "ics",
+        })
+    return result
 
 
-class TimetableSyncRequest(BaseModel):
+# --- Pydantic Models ---
+class EventPayload(BaseModel):
+    id: Optional[str] = None
+    title: str = Field(..., min_length=1, max_length=200)
+    days: List[str] = Field(..., min_length=1)
+    start_block: int = Field(..., ge=0, le=47)
+    end_block: int = Field(..., ge=0, le=48)
+    source: str = "manual"
+
+
+class PromoteSuggestionPayload(BaseModel):
+    weekday: str
+    block_index: int = Field(..., ge=0, le=47)
+    entry: str
+
+
+class PunishSuggestionPayload(BaseModel):
+    weekday: str
+    block_index: int = Field(..., ge=0, le=47)
+    entry: str
+
+
+class RestorePunishmentPayload(BaseModel):
+    key: str
+
+
+class IcsImportPayload(BaseModel):
     ics_url: Optional[str] = None
     ics_file_path: Optional[str] = None
+    ics_content: Optional[str] = None
     default_tag: Optional[str] = None
-    sync_mode: Optional[str] = "merge"
-
-
-class TimetableUploadRequest(BaseModel):
-    ics_content: str
-    default_tag: Optional[str] = None
-    sync_mode: Optional[str] = "merge"
+    replace_ics: bool = True
 
 
 class TimetableSyncPlugin(BasePlugin):
     id = "timetable_sync"
-    name = "Timetable & Calendar Sync"
-    version = "1.0.0"
-    description = "Ingests university and work schedules from standard .ics iCalendar feeds or files into Mnemosyne's 48-block recurring timetable template."
-    author = "Utkarsh"
-    default_enabled = True
-    configurable = True
+    name = "Timetable & Routine"
+    version = "2.0.0"
+    description = (
+        "Recurring weekly timetable for sleep, meals, classes, and routines. "
+        "Auto-learns consistent habits from logs and suppresses suggestions if rewritten."
+    )
 
     def __init__(self, manifest: Optional[Dict[str, Any]] = None):
         super().__init__(manifest)
+        self.app: Optional[FastAPI] = None
+        self.data_engine: Any = None
         self.config: Dict[str, Any] = {}
         self.data_dir: str = ""
-        self.timetable_file: str = ""
+        self.state_file: str = ""
 
     def register(self, app: FastAPI, data_engine: Any, plugin_config: Dict[str, Any], global_config: Dict[str, Any]) -> None:
+        self.app = app
+        self.data_engine = data_engine
         self.config = plugin_config or {}
-        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        self.data_dir = os.path.join(base_dir, "data")
-        self.timetable_file = os.path.join(self.data_dir, "timetable_template.json")
+        self.data_dir = os.path.dirname(os.path.abspath(data_engine.csv_path))
+        self.state_file = os.path.join(self.data_dir, "timetable_state.json")
+        self._ensure_state_initialized()
 
-        plugin = self
+        @app.get("/api/plugins/timetable_sync/state")
+        def get_state_endpoint(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+            ref_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+            return self.get_full_state(ref_date)
 
-        @app.post("/api/plugins/timetable/sync")
-        async def sync_timetable_endpoint(payload: Optional[TimetableSyncRequest] = None):
-            return await plugin.handle_sync(payload)
+        @app.post("/api/plugins/timetable_sync/events")
+        def upsert_event_endpoint(payload: EventPayload):
+            return self.upsert_event(payload)
 
-        @app.post("/api/plugins/timetable/preview")
-        async def preview_timetable_endpoint(payload: Optional[TimetableSyncRequest] = None):
-            return await plugin.handle_preview(payload)
+        @app.delete("/api/plugins/timetable_sync/events/{event_id}")
+        def delete_event_endpoint(event_id: str):
+            return self.delete_event(event_id)
 
-        @app.post("/api/plugins/timetable/upload")
-        async def upload_timetable_endpoint(payload: TimetableUploadRequest):
-            return await plugin.handle_upload(payload)
+        @app.get("/api/plugins/timetable_sync/suggestions")
+        def get_suggestions_endpoint(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
+            target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
+            return self.get_suggestions_for_date(target_date)
 
-        logger.info("[TimetableSync] Registered endpoints (/api/plugins/timetable/*)")
+        @app.post("/api/plugins/timetable_sync/suggestions/promote")
+        def promote_suggestion_endpoint(payload: PromoteSuggestionPayload):
+            return self.promote_suggestion(payload)
 
-    def on_settings_update(self, new_config: Dict[str, Any]) -> None:
-        self.config.update(new_config)
-        logger.info(f"[TimetableSync] Updated settings in memory: {new_config}")
+        @app.post("/api/plugins/timetable_sync/suggestions/punish")
+        def punish_suggestion_endpoint(payload: PunishSuggestionPayload):
+            return self.punish_suggestion(payload.weekday, payload.block_index, payload.entry)
 
-    def _resolve_params(self, payload: Optional[TimetableSyncRequest] = None) -> Tuple[str, str, str, str]:
-        ics_url = (payload.ics_url if payload and payload.ics_url else self.config.get("ics_url", "")).strip()
-        ics_path = (payload.ics_file_path if payload and payload.ics_file_path else self.config.get("ics_file_path", "")).strip()
-        default_tag = (payload.default_tag if payload and payload.default_tag else self.config.get("default_tag", "#study")).strip()
-        sync_mode = (payload.sync_mode if payload and payload.sync_mode else self.config.get("sync_mode", "merge")).strip().lower()
-        return ics_url, ics_path, default_tag, sync_mode
+        @app.post("/api/plugins/timetable_sync/punishments/restore")
+        def restore_punishment_endpoint(payload: RestorePunishmentPayload):
+            return self.restore_punishment(payload.key)
 
-    def _load_ics_content(self, ics_url: str, ics_path: str) -> str:
-        if ics_url:
-            req = urllib.request.Request(
-                ics_url,
-                headers={"User-Agent": "Mnemosyne/2.4 (TimetableSyncPlugin; cross-platform)"}
-            )
-            with urllib.request.urlopen(req, timeout=12) as response:
-                raw_bytes = response.read()
-                return raw_bytes.decode("utf-8", errors="replace")
+        @app.post("/api/plugins/timetable_sync/ics/import")
+        def import_ics_endpoint(payload: IcsImportPayload):
+            return self.import_ics(payload)
 
-        if ics_path:
-            norm_path = os.path.expanduser(ics_path)
-            if not os.path.isabs(norm_path):
-                norm_path = os.path.abspath(norm_path)
-            if not os.path.isfile(norm_path):
-                raise FileNotFoundError(f"Local calendar file not found: {norm_path}")
-            with open(norm_path, "r", encoding="utf-8", errors="replace") as f:
-                return f.read()
+        logger.info("[TimetableSync] Registered v2.0 Timetable & Routine endpoints")
 
-        raise ValueError("Neither ics_url nor ics_file_path was specified.")
+    # --- Persistence ---
+    def _ensure_state_initialized(self) -> None:
+        if os.path.isfile(self.state_file):
+            return
+        state: Dict[str, Any] = {"events": [], "punishments": {}}
 
-    def _apply_schedule_to_template(self, parsed_schedule: Dict[str, List[Dict[str, Any]]], sync_mode: str) -> Dict[str, Any]:
-        existing: Dict[str, list] = {
-            "Monday": [], "Tuesday": [], "Wednesday": [], "Thursday": [],
-            "Friday": [], "Saturday": [], "Sunday": []
-        }
-        if os.path.isfile(self.timetable_file):
+        # One-time migration from legacy timetable_template.json if present
+        legacy_file = os.path.join(self.data_dir, "timetable_template.json")
+        if os.path.isfile(legacy_file):
             try:
-                with open(self.timetable_file, "r", encoding="utf-8-sig") as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        existing.update(data)
+                with open(legacy_file, "r", encoding="utf-8-sig") as f:
+                    legacy = json.load(f)
+                if isinstance(legacy, dict):
+                    state["events"] = self._convert_legacy_template(legacy)
             except Exception as e:
-                logger.warning(f"Error reading existing timetable: {e}")
+                logger.warning(f"[TimetableSync] Legacy migration skipped: {e}")
 
-        total_imported = 0
-        counts_by_day = {}
+        self._save_state(state)
 
-        for day, new_slots in parsed_schedule.items():
-            if sync_mode == "replace":
-                existing[day] = new_slots
-                total_imported += len(new_slots)
-                counts_by_day[day] = len(new_slots)
-            else:
-                # Merge: avoid identical block duplicates
-                day_slots = existing.get(day, [])
-                for slot in new_slots:
-                    # Check if already present
-                    already = any(
-                        s.get("start_block") == slot["start_block"] and
-                        s.get("end_block") == slot["end_block"] and
-                        s.get("entry", "").strip() == slot["entry"].strip()
-                        for s in day_slots
-                    )
-                    if not already:
-                        day_slots.append(slot)
-                        total_imported += 1
-                day_slots.sort(key=lambda x: x["start_block"])
-                existing[day] = day_slots
-                counts_by_day[day] = len(day_slots)
+    def _convert_legacy_template(self, legacy: Dict[str, list]) -> List[Dict[str, Any]]:
+        grouped: Dict[Tuple[str, int, int], List[str]] = {}
+        for day in WEEKDAYS:
+            for slot in legacy.get(day, []) or []:
+                entry = str(slot.get("entry", "")).strip()
+                if not entry:
+                    continue
+                sb = int(slot.get("start_block", 0))
+                eb = int(slot.get("end_block", sb + 1))
+                grouped.setdefault((entry, sb, eb), []).append(day)
 
-        # Atomic file write
-        os.makedirs(os.path.dirname(self.timetable_file), exist_ok=True)
-        tmp = self.timetable_file + ".tmp"
+        events: List[Dict[str, Any]] = []
+        for (title, sb, eb), days in grouped.items():
+            events.append({
+                "id": f"evt_{uuid.uuid4().hex[:10]}",
+                "title": title,
+                "days": days,
+                "start_block": sb,
+                "end_block": eb,
+                "source": "manual",
+            })
+        return events
+
+    def _load_state(self) -> Dict[str, Any]:
+        if os.path.isfile(self.state_file):
+            try:
+                with open(self.state_file, "r", encoding="utf-8-sig") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    data.setdefault("events", [])
+                    data.setdefault("punishments", {})
+                    return data
+            except Exception as e:
+                logger.warning(f"[TimetableSync] Could not read state: {e}")
+        return {"events": [], "punishments": {}}
+
+    def _save_state(self, state: Dict[str, Any]) -> None:
+        os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
+        tmp = self.state_file + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(existing, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self.timetable_file)
+            json.dump(state, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, self.state_file)
+
+    # --- Settings Helpers ---
+    def _auto_suggest_enabled(self) -> bool:
+        val = self.config.get("auto_suggest_enabled", True)
+        if isinstance(val, str):
+            return val.strip().lower() not in ("false", "0", "no", "off")
+        return bool(val)
+
+    def _lookback_weeks(self) -> int:
+        try:
+            return max(2, min(52, int(self.config.get("lookback_weeks", 6))))
+        except (TypeError, ValueError):
+            return 6
+
+    def _min_occurrences(self) -> int:
+        try:
+            return max(2, min(20, int(self.config.get("min_occurrences", 3))))
+        except (TypeError, ValueError):
+            return 3
+
+    # --- Explicit Events ---
+    def _explicit_block_map_for_weekday(self, events: List[Dict[str, Any]], weekday: str) -> Dict[int, Dict[str, Any]]:
+        """Map block_index -> explicit event info for a given weekday."""
+        block_map: Dict[int, Dict[str, Any]] = {}
+        for evt in events:
+            for b in expand_event_blocks_for_weekday(evt, weekday):
+                block_map[b] = {
+                    "entry": evt["title"],
+                    "source": evt.get("source", "manual"),
+                    "event_id": evt["id"],
+                }
+        return block_map
+
+    def upsert_event(self, payload: EventPayload) -> Dict[str, Any]:
+        valid_days = [d for d in WEEKDAYS if d in payload.days]
+        if not valid_days:
+            raise HTTPException(status_code=400, detail="Select at least one valid weekday.")
+        title = payload.title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="Event title cannot be empty.")
+
+        state = self._load_state()
+        events = state["events"]
+
+        if payload.id:
+            for evt in events:
+                if evt["id"] == payload.id:
+                    evt["title"] = title
+                    evt["days"] = valid_days
+                    evt["start_block"] = payload.start_block
+                    evt["end_block"] = payload.end_block
+                    evt["source"] = payload.source or evt.get("source", "manual")
+                    self._save_state(state)
+                    return {"success": True, "event": evt}
+
+        new_evt = {
+            "id": f"evt_{uuid.uuid4().hex[:10]}",
+            "title": title,
+            "days": valid_days,
+            "start_block": payload.start_block,
+            "end_block": payload.end_block,
+            "source": payload.source or "manual",
+        }
+        events.append(new_evt)
+        self._save_state(state)
+        return {"success": True, "event": new_evt}
+
+    def delete_event(self, event_id: str) -> Dict[str, Any]:
+        state = self._load_state()
+        before = len(state["events"])
+        state["events"] = [e for e in state["events"] if e.get("id") != event_id]
+        if len(state["events"]) == before:
+            raise HTTPException(status_code=404, detail="Event not found.")
+        self._save_state(state)
+        return {"success": True, "deleted_id": event_id}
+
+    # --- Habit Detection & Punishment Engine ---
+    @staticmethod
+    def _punishment_key(weekday: str, block_index: int, normalized_entry: str) -> str:
+        return f"{weekday}:{block_index}:{normalized_entry.strip().lower()}"
+
+    def _compute_auto_suggestions(
+        self,
+        ref_date: str,
+        state: Dict[str, Any],
+        target_weekday: Optional[str] = None,
+    ) -> Dict[str, Dict[int, Dict[str, Any]]]:
+        """
+        Scan historical logs strictly before `ref_date` within `lookback_weeks`
+        to detect consistent routines per (weekday, block_index).
+        Returns { weekday: { block_index: suggestion_dict } }.
+        """
+        if not self._auto_suggest_enabled() or self.data_engine is None:
+            return {}
+        df = getattr(self.data_engine, "df", None)
+        if df is None or df.empty:
+            return {}
+
+        try:
+            ref_dt = datetime.date.fromisoformat(ref_date)
+        except ValueError:
+            ref_dt = datetime.date.today()
+
+        lookback_days = self._lookback_weeks() * 7
+        min_date_str = (ref_dt - datetime.timedelta(days=lookback_days)).isoformat()
+        ref_date_str = ref_dt.isoformat()
+
+        hist = df[(df["date"] >= min_date_str) & (df["date"] < ref_date_str)]
+        if hist.empty:
+            return {}
+
+        min_occ = self._min_occurrences()
+        punishments = state.get("punishments", {})
+        events = state.get("events", [])
+        explicit_by_day = {
+            d: self._explicit_block_map_for_weekday(events, d)
+            for d in ([target_weekday] if target_weekday else WEEKDAYS)
+        }
+
+        # Group entries by (weekday, block_index)
+        slot_entries: Dict[Tuple[str, int], List[str]] = {}
+        date_to_weekday: Dict[str, str] = {}
+        for _, row in hist.iterrows():
+            entry_raw = str(row["entry"]).strip() if row["entry"] is not None else ""
+            if not entry_raw or entry_raw.lower() == "nan":
+                continue
+            d_str = str(row["date"])
+            wd = date_to_weekday.get(d_str)
+            if wd is None:
+                try:
+                    wd = WEEKDAYS[datetime.date.fromisoformat(d_str).weekday()]
+                except ValueError:
+                    continue
+                date_to_weekday[d_str] = wd
+            if target_weekday and wd != target_weekday:
+                continue
+            b_idx = int(row["block_index"])
+            if b_idx in explicit_by_day.get(wd, {}):
+                continue
+            slot_entries.setdefault((wd, b_idx), []).append(entry_raw)
+
+        result: Dict[str, Dict[int, Dict[str, Any]]] = {}
+        for (wd, b_idx), entries in slot_entries.items():
+            total = len(entries)
+            if total < min_occ:
+                continue
+
+            # Count case-insensitively, keeping the most recent casing
+            counts: Dict[str, int] = {}
+            display_form: Dict[str, str] = {}
+            for e in entries:
+                norm = e.lower()
+                counts[norm] = counts.get(norm, 0) + 1
+                display_form[norm] = e
+
+            # Rank candidates by frequency
+            ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+            for norm, cnt in ranked:
+                if cnt < min_occ:
+                    break
+                if (cnt / total) < 0.45:
+                    continue
+                pkey = self._punishment_key(wd, b_idx, norm)
+                p_rec = punishments.get(pkey)
+                if p_rec and p_rec.get("suppressed", False):
+                    # Punished suggestion: never suggest it again unless restored
+                    continue
+
+                result.setdefault(wd, {})[b_idx] = {
+                    "weekday": wd,
+                    "block_index": b_idx,
+                    "time_label": block_to_time_str(b_idx),
+                    "entry": display_form[norm],
+                    "normalized": norm,
+                    "source": "auto",
+                    "occurrences": cnt,
+                    "sample_size": total,
+                    "confidence": round(cnt / total, 2),
+                }
+                break
+
+        return result
+
+    def get_suggestions_for_date(self, date_str: str) -> Dict[str, Any]:
+        try:
+            dt = datetime.date.fromisoformat(date_str)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date format.")
+        weekday = WEEKDAYS[dt.weekday()]
+        state = self._load_state()
+        explicit = self._explicit_block_map_for_weekday(state["events"], weekday)
+        auto_map = self._compute_auto_suggestions(date_str, state, target_weekday=weekday).get(weekday, {})
+
+        merged: Dict[str, Dict[str, Any]] = {}
+        for b_idx, sug in auto_map.items():
+            merged[str(b_idx)] = sug
+        for b_idx, exp in explicit.items():
+            merged[str(b_idx)] = exp
 
         return {
-            "success": True,
-            "sync_mode": sync_mode,
-            "total_imported": total_imported,
-            "counts_by_day": counts_by_day,
-            "template": existing
+            "date": date_str,
+            "weekday": weekday,
+            "blocks": merged,
         }
 
-    async def handle_sync(self, payload: Optional[TimetableSyncRequest] = None) -> Dict[str, Any]:
-        ics_url, ics_path, default_tag, sync_mode = self._resolve_params(payload)
-        try:
-            ics_content = self._load_ics_content(ics_url, ics_path)
-            parsed = parse_icalendar(ics_content, default_tag=default_tag)
-            return self._apply_schedule_to_template(parsed, sync_mode)
-        except Exception as e:
-            logger.error(f"[TimetableSync] Sync failed: {e}")
-            raise HTTPException(status_code=400, detail=str(e))
+    def get_full_state(self, ref_date: str) -> Dict[str, Any]:
+        state = self._load_state()
+        auto_by_day = self._compute_auto_suggestions(ref_date, state)
+        auto_list: List[Dict[str, Any]] = []
+        for wd in WEEKDAYS:
+            for b_idx in sorted(auto_by_day.get(wd, {}).keys()):
+                auto_list.append(auto_by_day[wd][b_idx])
 
-    async def handle_preview(self, payload: Optional[TimetableSyncRequest] = None) -> Dict[str, Any]:
-        ics_url, ics_path, default_tag, sync_mode = self._resolve_params(payload)
+        punishments_list = [
+            {"key": k, **v}
+            for k, v in state.get("punishments", {}).items()
+            if v.get("suppressed", False)
+        ]
+
+        return {
+            "events": state["events"],
+            "auto_suggestions": auto_list,
+            "punishments": punishments_list,
+            "settings": {
+                "auto_suggest_enabled": self._auto_suggest_enabled(),
+                "lookback_weeks": self._lookback_weeks(),
+                "min_occurrences": self._min_occurrences(),
+            },
+        }
+
+    def promote_suggestion(self, payload: PromoteSuggestionPayload) -> Dict[str, Any]:
+        if payload.weekday not in WEEKDAYS:
+            raise HTTPException(status_code=400, detail="Invalid weekday.")
+        evt_payload = EventPayload(
+            title=payload.entry,
+            days=[payload.weekday],
+            start_block=payload.block_index,
+            end_block=min(48, payload.block_index + 1),
+            source="promoted",
+        )
+        return self.upsert_event(evt_payload)
+
+    def punish_suggestion(self, weekday: str, block_index: int, entry: str) -> Dict[str, Any]:
+        norm = entry.strip().lower()
+        if not norm or weekday not in WEEKDAYS:
+            raise HTTPException(status_code=400, detail="Invalid suggestion to punish.")
+        state = self._load_state()
+        pkey = self._punishment_key(weekday, block_index, norm)
+        existing = state["punishments"].get(pkey, {})
+        state["punishments"][pkey] = {
+            "weekday": weekday,
+            "block_index": block_index,
+            "time_label": block_to_time_str(block_index),
+            "entry": entry.strip(),
+            "normalized": norm,
+            "count": int(existing.get("count", 0)) + 1,
+            "suppressed": True,
+            "punished_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        }
+        self._save_state(state)
+        logger.info(f"[TimetableSync] Punished & suppressed auto-suggestion '{entry}' at {weekday} block {block_index}")
+        return {"success": True, "key": pkey}
+
+    def restore_punishment(self, key: str) -> Dict[str, Any]:
+        state = self._load_state()
+        if key not in state["punishments"]:
+            raise HTTPException(status_code=404, detail="Punishment record not found.")
+        del state["punishments"][key]
+        self._save_state(state)
+        return {"success": True, "restored_key": key}
+
+    def on_block_save(self, date_str: str, block_index: int, entry: str, category_code: int) -> None:
+        """
+        When a user writes a cell on their own, check if they rewrote an active
+        auto-generated suggestion. If so, punish & suppress that suggestion.
+        """
+        new_clean = (entry or "").strip()
+        if not new_clean:
+            return
         try:
-            ics_content = self._load_ics_content(ics_url, ics_path)
-            parsed = parse_icalendar(ics_content, default_tag=default_tag)
-            total_slots = sum(len(slots) for slots in parsed.values())
-            return {
-                "success": True,
-                "total_events": total_slots,
-                "schedule": parsed
+            dt = datetime.date.fromisoformat(date_str)
+        except ValueError:
+            return
+
+        weekday = WEEKDAYS[dt.weekday()]
+        state = self._load_state()
+        explicit = self._explicit_block_map_for_weekday(state["events"], weekday)
+        if block_index in explicit:
+            # Explicit timetable events are always overwritable for the day without punishment
+            return
+
+        auto_map = self._compute_auto_suggestions(date_str, state, target_weekday=weekday).get(weekday, {})
+        sug = auto_map.get(block_index)
+        if not sug:
+            return
+
+        if new_clean.lower() != sug["normalized"]:
+            pkey = self._punishment_key(weekday, block_index, sug["normalized"])
+            existing = state["punishments"].get(pkey, {})
+            state["punishments"][pkey] = {
+                "weekday": weekday,
+                "block_index": block_index,
+                "time_label": block_to_time_str(block_index),
+                "entry": sug["entry"],
+                "normalized": sug["normalized"],
+                "rewritten_with": new_clean,
+                "count": int(existing.get("count", 0)) + 1,
+                "suppressed": True,
+                "punished_at": datetime.datetime.now().isoformat(timespec="seconds"),
             }
-        except Exception as e:
-            logger.error(f"[TimetableSync] Preview failed: {e}")
-            raise HTTPException(status_code=400, detail=str(e))
+            self._save_state(state)
+            logger.info(
+                f"[TimetableSync] User rewrote auto-suggestion '{sug['entry']}' -> '{new_clean}' "
+                f"at {weekday} block {block_index}; suppressed."
+            )
 
-    async def handle_upload(self, payload: TimetableUploadRequest) -> Dict[str, Any]:
-        if not payload.ics_content or not payload.ics_content.strip():
-            raise HTTPException(status_code=400, detail="Empty iCalendar (.ics) content received.")
-        default_tag = (payload.default_tag or self.config.get("default_tag", "#study")).strip()
-        sync_mode = (payload.sync_mode or self.config.get("sync_mode", "merge")).strip().lower()
-        try:
-            parsed = parse_icalendar(payload.ics_content, default_tag=default_tag)
-            return self._apply_schedule_to_template(parsed, sync_mode)
-        except Exception as e:
-            logger.error(f"[TimetableSync] Upload ingestion failed: {e}")
-            raise HTTPException(status_code=400, detail=str(e))
+    # --- Optional .ics Import ---
+    def import_ics(self, payload: IcsImportPayload) -> Dict[str, Any]:
+        ics_url = (payload.ics_url if payload.ics_url is not None else self.config.get("ics_url", "")).strip()
+        ics_path = (payload.ics_file_path if payload.ics_file_path is not None else self.config.get("ics_file_path", "")).strip()
+        default_tag = (payload.default_tag if payload.default_tag is not None else self.config.get("default_tag", "#study")).strip()
+
+        raw_text = ""
+        if payload.ics_content and payload.ics_content.strip():
+            raw_text = payload.ics_content
+        elif ics_url:
+            try:
+                req = urllib.request.Request(ics_url, headers={"User-Agent": "Mnemosyne/2.4 (TimetableSync)"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    raw_text = resp.read().decode("utf-8", errors="replace")
+            except Exception as e:
+                raise HTTPException(status_code=400, detail=f"Failed to fetch .ics URL: {e}")
+        elif ics_path:
+            expanded = os.path.expanduser(ics_path)
+            if not os.path.isfile(expanded):
+                raise HTTPException(status_code=400, detail=f"File not found: {expanded}")
+            with open(expanded, "r", encoding="utf-8", errors="replace") as f:
+                raw_text = f.read()
+        else:
+            raise HTTPException(status_code=400, detail="Provide an .ics URL, file path, or file upload.")
+
+        imported = parse_ics_to_events(raw_text, default_tag=default_tag)
+        state = self._load_state()
+        if payload.replace_ics:
+            state["events"] = [e for e in state["events"] if e.get("source") != "ics"]
+        state["events"].extend(imported)
+        self._save_state(state)
+        return {"success": True, "imported_count": len(imported), "events": imported}
 
 
 Plugin = TimetableSyncPlugin

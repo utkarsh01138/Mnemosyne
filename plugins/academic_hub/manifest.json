@@ -1,0 +1,10 @@
+{
+  "id": "academic_hub",
+  "name": "Academic & Coursework Hub",
+  "version": "1.0.0",
+  "description": "Groups university & academic tools into one dedicated plugin: semester course pacing targets and batch semester course tag registration.",
+  "author": "Utkarsh",
+  "default_enabled": false,
+  "configurable": false,
+  "settings_schema": []
+}

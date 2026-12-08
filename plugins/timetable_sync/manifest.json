@@ -1,44 +1,56 @@
 {
   "id": "timetable_sync",
-  "name": "Timetable & Calendar Sync",
-  "version": "1.0.0",
-  "description": "Ingests university and work schedules from standard .ics iCalendar feeds or files into Mnemosyne's 48-block recurring timetable template.",
+  "name": "Timetable & Routine",
+  "version": "2.0.0",
+  "description": "Recurring weekly timetable for sleep, meals, classes, and routines. Learns consistent habits from your logs, lets you overwrite any cell anytime, and suppresses auto-suggestions when rewritten.",
   "author": "Utkarsh",
-  "default_enabled": true,
+  "default_enabled": false,
   "configurable": true,
   "settings_schema": [
+    {
+      "key": "auto_suggest_enabled",
+      "type": "boolean",
+      "label": "Auto-Learn Recurring Routines",
+      "description": "Automatically detect activities you repeatedly log at the same weekday and time, and suggest them on empty cells.",
+      "default": true
+    },
+    {
+      "key": "lookback_weeks",
+      "type": "string",
+      "label": "Habit Lookback Window (Weeks)",
+      "description": "How many past weeks of logs to inspect when learning recurring routines.",
+      "default": "6",
+      "placeholder": "6"
+    },
+    {
+      "key": "min_occurrences",
+      "type": "string",
+      "label": "Minimum Occurrences to Suggest",
+      "description": "Minimum number of times an activity must appear at the same weekday & slot before it is suggested.",
+      "default": "3",
+      "placeholder": "3"
+    },
     {
       "key": "ics_url",
       "type": "string",
       "label": "Calendar Feed URL (.ics)",
-      "description": "Direct .ics URL from Google Calendar, Outlook, Canvas, Blackboard, or University portal",
+      "description": "Optional .ics URL from Google Calendar, Outlook, Canvas, or University portal",
       "placeholder": "https://calendar.google.com/calendar/ical/.../basic.ics"
     },
     {
       "key": "ics_file_path",
       "type": "string",
       "label": "Local .ics File Path",
-      "description": "Path to a local exported .ics file on disk (Windows, Mac, or Linux)",
-      "placeholder": "e.g. C:\\Users\\Name\\timetable.ics or ~/schedule.ics"
+      "description": "Optional path to a local .ics file on disk",
+      "placeholder": "~/schedule.ics"
     },
     {
       "key": "default_tag",
       "type": "string",
-      "label": "Default Tag to Append",
-      "description": "Tag automatically appended to imported blocks (e.g. #study or #work)",
+      "label": "Default Tag for .ics Imports",
+      "description": "Tag appended to imported .ics events (e.g. #study or #school)",
       "default": "#study",
       "placeholder": "#study"
-    },
-    {
-      "key": "sync_mode",
-      "type": "select",
-      "label": "Sync Merge Strategy",
-      "description": "Whether to merge incoming events with existing timetable blocks or replace them",
-      "options": [
-        "merge",
-        "replace"
-      ],
-      "default": "merge"
     }
   ]
 }

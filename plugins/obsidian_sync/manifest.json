@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Direct one-click export of 48-block daily timeline logs and habit checklist updates into Obsidian 07_Journals daily notes.",
   "author": "Utkarsh",
-  "default_enabled": true,
+  "default_enabled": false,
   "configurable": true,
   "settings_schema": [
     {

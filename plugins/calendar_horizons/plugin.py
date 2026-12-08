@@ -124,12 +124,22 @@ class CalendarHorizonsPlugin(BasePlugin):
 
             # Dominant awake category (prefer non-sleep if available, else sleep)
             awake_cats = [c for c in blocks_dict.values() if c not in (-2, 0)]
-            if awake_cats:
-                dom_cat = collections.Counter(awake_cats).most_common(1)[0][0]
+            awake_counts = collections.Counter(awake_cats)
+            if awake_counts:
+                dom_cat = awake_counts.most_common(1)[0][0]
             elif blocks_dict:
                 dom_cat = collections.Counter(blocks_dict.values()).most_common(1)[0][0]
             else:
                 dom_cat = -2
+
+            top_categories = []
+            for code, cnt in awake_counts.most_common(3):
+                c_meta = CATEGORY_META.get(code, CATEGORY_META[-1])
+                top_categories.append({
+                    "name": c_meta["name"],
+                    "color": c_meta["color"],
+                    "hours": round(cnt * 0.5, 1),
+                })
 
             dom_meta = CATEGORY_META.get(dom_cat, CATEGORY_META[-1])
 
@@ -144,6 +154,7 @@ class CalendarHorizonsPlugin(BasePlugin):
                 "dominant_category_code": dom_cat,
                 "dominant_category_name": dom_meta["name"],
                 "dominant_category_color": dom_meta["color"],
+                "top_categories": top_categories,
                 "barcode": barcode
             })
 
@@ -210,21 +221,38 @@ class CalendarHorizonsPlugin(BasePlugin):
                 current_streak = 0
 
             awake_cats = [c for c in cats if c not in (-2, 0)]
-            if awake_cats:
-                dom_cat = collections.Counter(awake_cats).most_common(1)[0][0]
+            awake_counts = collections.Counter(awake_cats)
+            if awake_counts:
+                dom_cat = awake_counts.most_common(1)[0][0]
             elif cats:
                 dom_cat = collections.Counter(cats).most_common(1)[0][0]
             else:
                 dom_cat = -2
 
+            top_categories = []
+            for code, cnt in awake_counts.most_common(3):
+                c_meta = CATEGORY_META.get(code, CATEGORY_META[-1])
+                top_categories.append({
+                    "name": c_meta["name"],
+                    "color": c_meta["color"],
+                    "hours": round(cnt * 0.5, 1),
+                })
+
+            deep_work_hours = round(sum(1 for c in cats if c in (1, 2, 3)) * 0.5, 1)
+            sleep_hours = round(sum(1 for c in cats if c == 0) * 0.5, 1)
+
             dom_meta = CATEGORY_META.get(dom_cat, CATEGORY_META[-1])
             days_map[d_str] = {
                 "date": d_str,
+                "weekday": curr.strftime("%A"),
                 "logged_blocks": filled,
                 "logged_hours": hours,
+                "deep_work_hours": deep_work_hours,
+                "sleep_hours": sleep_hours,
                 "dominant_category_code": dom_cat,
                 "dominant_category_name": dom_meta["name"],
                 "dominant_category_color": dom_meta["color"],
+                "top_categories": top_categories,
                 "headline": headlines.get(d_str, "")
             }
             curr += datetime.timedelta(days=1)
