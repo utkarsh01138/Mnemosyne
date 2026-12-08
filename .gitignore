@@ -28,4 +28,5 @@ plugins/local_*.py
 static/heatmap.png
 backups/
 *.zip
+docs/screenshots/
 

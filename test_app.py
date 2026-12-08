@@ -158,48 +158,29 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(cat["palette"]["0"], "#89b4fa")  # Sleep soft blue
 
     def test_week_endpoint(self):
-        # Default calendar: Monday -> Sunday
-        res = client.get("/api/week?date=2026-11-02&view=calendar")
+        # Default 7d: trailing 7 days ending on target date (rightmost column = target date)
+        res = client.get("/api/week?date=2026-11-02&view=7d")
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(len(data["days"]), 7)
-        self.assertEqual(data["days"][0]["weekday"], "Monday")
+        self.assertEqual(data["days"][0]["date"], "2026-10-27")
+        self.assertEqual(data["days"][-1]["date"], "2026-11-02")
+        self.assertEqual(data["days"][-1]["weekday"], "Monday")
         self.assertEqual(len(data["days"][0]["blocks"]), 48)
 
-        # Dynamic Forward 7 Days (Today -> Today+6, e.g. Tue -> Mon)
-        res_tue = client.get("/api/week?date=2026-11-03&view=calendar")
-        self.assertEqual(res_tue.status_code, 200)
-        data_tue = res_tue.json()
-        self.assertEqual(len(data_tue["days"]), 7)
-        self.assertEqual(data_tue["days"][0]["date"], "2026-11-03")
-        self.assertEqual(data_tue["days"][0]["weekday"], "Tuesday")
-        self.assertEqual(data_tue["days"][-1]["date"], "2026-11-09")
-        self.assertEqual(data_tue["days"][-1]["weekday"], "Monday")
-        self.assertIn("Tue–Mon", data_tue["range_label"])
+        # 4 Weeks (28 trailing days ending on target date)
+        res_4w = client.get("/api/week?date=2026-11-02&view=4w")
+        self.assertEqual(res_4w.status_code, 200)
+        data_4w = res_4w.json()
+        self.assertEqual(len(data_4w["days"]), 28)
+        self.assertEqual(data_4w["days"][-1]["date"], "2026-11-02")
 
-        # Sunday start: Sunday -> Saturday
-        res_sun = client.get("/api/week?date=2026-11-02&view=sunday")
-        self.assertEqual(res_sun.status_code, 200)
-        data_sun = res_sun.json()
-        self.assertEqual(len(data_sun["days"]), 7)
-        self.assertEqual(data_sun["days"][0]["weekday"], "Sunday")
-
-        # Rolling 7 days trailing up to target date
-        res_r7 = client.get("/api/week?date=2026-11-02&view=rolling7")
-        self.assertEqual(res_r7.status_code, 200)
-        data_r7 = res_r7.json()
-        self.assertEqual(len(data_r7["days"]), 7)
-        self.assertEqual(data_r7["days"][0]["date"], "2026-10-27")
-        self.assertEqual(data_r7["days"][-1]["date"], "2026-11-02")
-
-        # 3 Days focused triad centered on target date (Yesterday, Today, Tomorrow)
-        res_d3 = client.get("/api/week?date=2026-11-02&view=days3")
-        self.assertEqual(res_d3.status_code, 200)
-        data_d3 = res_d3.json()
-        self.assertEqual(len(data_d3["days"]), 3)
-        self.assertEqual(data_d3["days"][0]["date"], "2026-11-01")
-        self.assertEqual(data_d3["days"][1]["date"], "2026-11-02")
-        self.assertEqual(data_d3["days"][2]["date"], "2026-11-03")
+        # 12 Weeks (84 trailing days ending on target date)
+        res_12w = client.get("/api/week?date=2026-11-02&view=12w")
+        self.assertEqual(res_12w.status_code, 200)
+        data_12w = res_12w.json()
+        self.assertEqual(len(data_12w["days"]), 84)
+        self.assertEqual(data_12w["days"][-1]["date"], "2026-11-02")
 
     def test_tag_directory_endpoint(self):
         res = client.get("/api/tags/directory")
@@ -298,10 +279,10 @@ class TestMnemosyne(unittest.TestCase):
 
     def test_university_course_tags_classification(self):
         from app import parse_entry
-        courses = ["csd1001", "sns1001", "ece1001", "phy1011", "soe4801", "mat1003", "csd", "sns", "mat"]
+        courses = ["math", "cs", "physics", "chemistry", "reading", "college", "exam"]
         for course in courses:
             code, tags = parse_entry(f"Attending lecture #{course}")
-            self.assertIn(code, (1, 2), f"Course #{course} should map to Study/School (1 or 2)")
+            self.assertIn(code, (1, 2), f"Tag #{course} should map to Study/School (1 or 2)")
             self.assertIn(course, tags)
 
     def test_batch_tag_add_endpoint(self):
@@ -380,42 +361,63 @@ class TestMnemosyne(unittest.TestCase):
         self.assertTrue(len(target_day) > 0)
         self.assertEqual(target_day[0]["headline"], "Test CSD1001 Practical")
 
-    def test_timetable_and_ghost_endpoints(self):
-        # 1. Fetch template
-        res = client.get("/api/timetable/template")
+    def test_plugins_list_and_toggle(self):
+        res = client.get("/api/plugins")
         self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertIn("template", data)
-        self.assertIn("Monday", data["template"])
+        self.assertIn("plugins", data)
+        ids = {p["id"] for p in data["plugins"]}
+        self.assertIn("timetable_sync", ids)
+        self.assertIn("academic_hub", ids)
 
-        # 2. Fetch ghost for a Wednesday
-        res = client.get("/api/timetable/ghost?date=2026-11-04")
+    def test_timetable_plugin_endpoints(self):
+        # Ensure timetable_sync is enabled for test
+        client.post("/api/plugins/toggle", json={"plugin_id": "timetable_sync", "enabled": True})
+
+        res = client.get("/api/plugins/timetable_sync/state?date=2026-11-04")
         self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertIn("ghost_entries", data)
-        # 2026-11-04 is a Wednesday, should have MAT1003 or CSD1001
-        self.assertIsInstance(data["ghost_entries"], dict)
+        self.assertIn("events", data)
+        self.assertIn("auto_suggestions", data)
+        self.assertIn("punishments", data)
 
-    def test_course_pacing_and_targets_endpoints(self):
-        # 1. Fetch current pacing
-        res = client.get("/api/course-pacing?date=2026-11-04")
+        # Create & delete a test event
+        create_res = client.post("/api/plugins/timetable_sync/events", json={
+            "title": "Test Routine #study",
+            "days": ["Wednesday"],
+            "start_block": 18,
+            "end_block": 20,
+            "source": "manual"
+        })
+        self.assertEqual(create_res.status_code, 200)
+        evt_id = create_res.json()["event"]["id"]
+
+        sug_res = client.get("/api/plugins/timetable_sync/suggestions?date=2026-11-04")
+        self.assertEqual(sug_res.status_code, 200)
+        self.assertIn("18", sug_res.json()["blocks"])
+
+        del_res = client.delete(f"/api/plugins/timetable_sync/events/{evt_id}")
+        self.assertEqual(del_res.status_code, 200)
+
+    def test_academic_hub_pacing_and_targets_endpoints(self):
+        client.post("/api/plugins/toggle", json={"plugin_id": "academic_hub", "enabled": True})
+
+        res = client.get("/api/plugins/academic_hub/pacing?date=2026-11-04")
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertIn("courses", data)
         self.assertIn("total_target_hours", data)
         self.assertIn("total_actual_hours", data)
 
-        # 2. Update targets
-        new_targets = {"#csd1001": 10.0, "#mat1003": 7.0}
-        res = client.post("/api/course-targets", json={"targets": new_targets})
+        new_targets = {"#cs101": 10.0, "#math201": 7.0}
+        res = client.post("/api/plugins/academic_hub/targets", json={"targets": new_targets})
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.json()["success"])
 
-        # 3. Re-verify pacing incorporates updated targets
-        res = client.get("/api/course-pacing?date=2026-11-04")
+        res = client.get("/api/plugins/academic_hub/pacing?date=2026-11-04")
         self.assertEqual(res.status_code, 200)
         courses = {c["tag"]: c for c in res.json()["courses"]}
-        self.assertEqual(courses["#csd1001"]["target_hours"], 10.0)
+        self.assertEqual(courses["#cs101"]["target_hours"], 10.0)
 
     def test_chronobiology_endpoint(self):
         res = client.get("/api/chronobiology?days=30&date=2026-11-04")
@@ -429,13 +431,14 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(len(data["diurnal_profile"]), 48)
 
     def test_obsidian_sync_endpoint(self):
-        res = client.post("/api/export/obsidian", json={"date": "2026-11-04"})
-        self.assertEqual(res.status_code, 200)
-        data = res.json()
-        self.assertTrue(data["success"])
-        self.assertIn("file_path", data)
-        self.assertIn("file_name", data)
-        self.assertTrue(os.path.exists(data["file_path"]))
+        import tempfile
+        from app import data_engine, DATA_DIR
+        from plugins.obsidian_sync.plugin import perform_sync
+        with tempfile.TemporaryDirectory() as tmp_vault:
+            data = perform_sync("2026-11-04", data_engine, tmp_vault, DATA_DIR)
+            self.assertTrue(data["success"])
+            self.assertIn("file_path", data)
+            self.assertTrue(os.path.exists(data["file_path"]))
 
     def test_extended_stats_endpoint(self):
         res = client.get("/api/stats/extended?days=30&date=2026-11-04")
@@ -494,6 +497,127 @@ class TestMnemosyne(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn("text/csv", res.headers.get("content-type", ""))
         self.assertTrue(len(res.content) > 100)
+
+    def test_custom_categories_lifecycle_and_protection(self):
+        # 1. Protected system codes cannot be deleted or repurposed
+        for protected in (-2, -1, 0):
+            del_res = client.delete(f"/api/categories/{protected}")
+            self.assertEqual(del_res.status_code, 400)
+
+        rename_unfilled = client.post("/api/categories", json={
+            "code": -2, "name": "Hacked", "color": "#111111", "emoji": "X"
+        })
+        self.assertEqual(rename_unfilled.status_code, 400)
+
+        # 2. Create custom category (auto-assigned code >= 10)
+        create_res = client.post("/api/categories", json={
+            "name": "Phase4 Test Cat",
+            "color": "#12ab34",
+            "emoji": "🧪",
+            "description": "Temporary test category"
+        })
+        self.assertEqual(create_res.status_code, 200)
+        created = create_res.json()
+        self.assertTrue(created["success"])
+        code = created["code"]
+        self.assertGreaterEqual(code, 10)
+
+        try:
+            # 3. Update custom category
+            upd_res = client.post("/api/categories", json={
+                "code": code,
+                "name": "Phase4 Renamed",
+                "color": "#abcdef",
+                "emoji": "🔬"
+            })
+            self.assertEqual(upd_res.status_code, 200)
+            self.assertEqual(upd_res.json()["category"]["name"], "Phase4 Renamed")
+        finally:
+            # 4. Delete custom category
+            del_res = client.delete(f"/api/categories/{code}")
+            self.assertEqual(del_res.status_code, 200)
+            self.assertTrue(del_res.json()["success"])
+
+    def test_diagnostics_endpoint(self):
+        res = client.get("/api/system/diagnostics")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["app_version"], "2.6.0")
+        self.assertIn("os", data)
+        self.assertIn("python_version", data)
+        self.assertIn("data_files", data)
+        self.assertIn("active_plugins", data)
+
+    def test_reset_empty_db_and_import_backup(self):
+        from app import (
+            data_engine, DATA_DIR, CSV_PATH, CONFIG_FILE,
+            HEADLINES_FILE, COURSE_TARGETS_FILE
+        )
+        saved_files = {}
+        for path in (CSV_PATH, CONFIG_FILE, HEADLINES_FILE, COURSE_TARGETS_FILE):
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    saved_files[path] = f.read()
+
+        created_backups = []
+        try:
+            # 1. Reset to empty state
+            reset_res = client.post("/api/data/reset", json={"keep_tags": True})
+            self.assertEqual(reset_res.status_code, 200)
+            reset_data = reset_res.json()
+            self.assertTrue(reset_data["success"])
+            self.assertFalse(reset_data["is_sample_data"])
+            if reset_data.get("backup_path"):
+                created_backups.append(os.path.join(DATA_DIR, reset_data["backup_path"]))
+
+            # 2. Verify empty-DB safety across analytics & plugins
+            empty_endpoints = [
+                "/api/stats?days=30",
+                "/api/stats/extended?days=30",
+                "/api/chronobiology",
+                "/api/plugins/circadian_sleep/summary",
+                "/api/plugins/calendar_horizons/month?year=2026&month=12",
+                "/api/plugins/calendar_horizons/year?year=2026",
+            ]
+            for ep in empty_endpoints:
+                r = client.get(ep)
+                self.assertEqual(r.status_code, 200, f"Empty DB failed on {ep}: {r.text}")
+
+            hm_res = client.get("/api/heatmap?days=7")
+            self.assertEqual(hm_res.status_code, 200)
+            self.assertEqual(hm_res.headers.get("content-type"), "image/png")
+
+            # 3. Malformed CSV import must return 400
+            bad_csv = b"wrong,header\n2026-12-01,0\n"
+            bad_res = client.post(
+                "/api/import/backup",
+                files={"file": ("bad.csv", bad_csv, "text/csv")}
+            )
+            self.assertEqual(bad_res.status_code, 400)
+
+            # 4. Valid CSV import must succeed
+            good_csv = (
+                "date,block_index,time_label,entry,primary_category_code,all_tags_array\n"
+                "2026-12-01,0,0000 - 0030,Sleeping #asleep,0,[\"#asleep\"]\n"
+            ).encode("utf-8")
+            good_res = client.post(
+                "/api/import/backup",
+                files={"file": ("good.csv", good_csv, "text/csv")}
+            )
+            self.assertEqual(good_res.status_code, 200)
+            good_data = good_res.json()
+            self.assertTrue(good_data["success"])
+            self.assertEqual(good_data["imported_rows"], 1)
+            if good_data.get("backup_path"):
+                created_backups.append(os.path.join(DATA_DIR, good_data["backup_path"]))
+        finally:
+            for path, raw in saved_files.items():
+                with open(path, "wb") as f:
+                    f.write(raw)
+            for bpath in created_backups:
+                if os.path.exists(bpath):
+                    os.remove(bpath)
+            data_engine.load()
 
 if __name__ == "__main__":
     unittest.main()
