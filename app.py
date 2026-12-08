@@ -6,8 +6,11 @@ import io
 import json
 import math
 import os
+import platform
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,7 +23,7 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -33,13 +36,15 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 DEFAULTS_DIR = os.path.join(BASE_DIR, "defaults")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 
+APP_VERSION = "2.6.0"
 CSV_PATH = os.path.join(DATA_DIR, "time_logs.csv")
 HEATMAP_PATH = os.path.join(STATIC_DIR, "heatmap.png")
 TAGS_CUSTOM_FILE = os.path.join(DATA_DIR, "tags_custom.json")
 HEADLINES_FILE = os.path.join(DATA_DIR, "headlines.json")
-TIMETABLE_FILE = os.path.join(DATA_DIR, "timetable_template.json")
 COURSE_TARGETS_FILE = os.path.join(DATA_DIR, "course_targets.json")
+CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+BACKUPS_DIR = os.path.join(DATA_DIR, "backups")
 
 
 def ensure_data_initialized():
@@ -51,7 +56,6 @@ def ensure_data_initialized():
         cfg_sample = os.path.join(DEFAULTS_DIR, "config.sample.json")
         if os.path.exists(cfg_sample):
             try:
-                import shutil
                 shutil.copyfile(cfg_sample, CONFIG_FILE)
             except Exception as e:
                 print(f"Warning: could not seed config.json: {e}")
@@ -63,47 +67,70 @@ def ensure_data_initialized():
     if not os.path.exists(CSV_PATH):
         sample_csv = os.path.join(DEFAULTS_DIR, "time_logs.sample.csv")
         if os.path.exists(sample_csv):
-            import shutil
             shutil.copyfile(sample_csv, CSV_PATH)
+            try:
+                with open(CONFIG_FILE, "r", encoding="utf-8-sig") as f:
+                    cfg = json.load(f)
+                if isinstance(cfg, dict):
+                    cfg["is_sample_data"] = True
+                    tmp_cfg = CONFIG_FILE + ".tmp"
+                    with open(tmp_cfg, "w", encoding="utf-8") as f:
+                        json.dump(cfg, f, indent=2, ensure_ascii=False)
+                    os.replace(tmp_cfg, CONFIG_FILE)
+            except Exception as e:
+                print(f"Warning: could not mark is_sample_data in config.json: {e}")
 
     # 3. headlines.json
     if not os.path.exists(HEADLINES_FILE):
         sample_hl = os.path.join(DEFAULTS_DIR, "headlines.sample.json")
         if os.path.exists(sample_hl):
-            import shutil
             shutil.copyfile(sample_hl, HEADLINES_FILE)
 
     # 4. tags_custom.json
     if not os.path.exists(TAGS_CUSTOM_FILE):
         sample_tags = os.path.join(DEFAULTS_DIR, "tags_default.json")
         if os.path.exists(sample_tags):
-            import shutil
             shutil.copyfile(sample_tags, TAGS_CUSTOM_FILE)
 
-    # 5. timetable_template.json
-    if not os.path.exists(TIMETABLE_FILE):
-        with open(TIMETABLE_FILE, "w", encoding="utf-8") as f:
-            json.dump({d: [] for d in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]}, f, indent=2)
-
-    # 6. course_targets.json
+    # 5. course_targets.json
     if not os.path.exists(COURSE_TARGETS_FILE):
         sample_ct = os.path.join(DEFAULTS_DIR, "course_targets.sample.json")
         if os.path.exists(sample_ct):
-            import shutil
             shutil.copyfile(sample_ct, COURSE_TARGETS_FILE)
+
+    # 6. categories.json
+    if not os.path.exists(CATEGORIES_FILE):
+        sample_cats = os.path.join(DEFAULTS_DIR, "categories.sample.json")
+        if os.path.exists(sample_cats):
+            shutil.copyfile(sample_cats, CATEGORIES_FILE)
 
 
 ensure_data_initialized()
 
 
 def load_config() -> dict:
-    """Load runtime configuration from data/config.json."""
+    """Load runtime configuration from data/config.json with idempotent default migration."""
     ensure_data_initialized()
+    sample_defaults = {}
+    cfg_sample = os.path.join(DEFAULTS_DIR, "config.sample.json")
+    if os.path.exists(cfg_sample):
+        try:
+            with open(cfg_sample, "r", encoding="utf-8-sig") as f:
+                loaded_sample = json.load(f)
+                if isinstance(loaded_sample, dict):
+                    sample_defaults = loaded_sample
+        except Exception:
+            pass
+
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
+                    # Non-destructive merge of missing keys from config.sample.json
+                    for k, v in sample_defaults.items():
+                        if k not in data:
+                            data[k] = v
                     # Ensure plugin keys exist
                     if "enabled_plugins" not in data:
                         enabled = []
@@ -122,7 +149,8 @@ def load_config() -> dict:
         "obsidian_sync_enabled": False,
         "git_sync_enabled": False,
         "enabled_plugins": ["obsidian_sync"],
-        "plugin_settings": {}
+        "plugin_settings": {},
+        **sample_defaults
     }
 
 
@@ -138,20 +166,60 @@ def save_config(cfg: dict):
 # --- Constants & Taxonomy ---
 TAG_REGEX = re.compile(r'#([a-zA-Z0-9_&]+)')
 
-CATEGORY_INFO = {
-    -2: {"name": "Unfilled", "color": "#16161e", "description": "Empty / Unfilled Block"},
-    -1: {"name": "Unmatched", "color": "#ff4d6d", "description": "Untagged text or unrecognized hashtag"},
-     0: {"name": "Sleep", "color": "#1a237e", "description": "Sleep, nap, rested"},
-     1: {"name": "Study", "color": "#e65100", "description": "Academics, prep, self-study"},
-     2: {"name": "School", "color": "#fbc02d", "description": "Classes, exams, college, SNU"},
-     3: {"name": "Projects", "color": "#4a148c", "description": "Coding, builds, writing, research"},
-     4: {"name": "Exercise", "color": "#1b5e20", "description": "Gym, run, walk, workout"},
-     5: {"name": "Social", "color": "#e91e63", "description": "Friends, family, gatherings, calls"},
-     6: {"name": "Rest & Recuperation", "color": "#03a9f4", "description": "Media, games, shows, recharge"},
-     7: {"name": "Chores", "color": "#795548", "description": "Maintenance, cleaning, personal admin"},
-     8: {"name": "Travel", "color": "#009688", "description": "Transit, commute, flights, trips"},
-     9: {"name": "Miscellaneous", "color": "#9e9e9e", "description": "Meals, waiting, routine"}
+DEFAULT_CATEGORY_INFO = {
+    -2: {"name": "Unfilled", "color": "#16161e", "emoji": "⬜", "description": "Empty / Unfilled Block"},
+    -1: {"name": "Unmatched", "color": "#ff4d6d", "emoji": "❓", "description": "Untagged text or unrecognized hashtag"},
+     0: {"name": "Sleep", "color": "#1a237e", "emoji": "🌙", "description": "Sleep, nap, rested"},
+     1: {"name": "Study", "color": "#e65100", "emoji": "📚", "description": "Academics, prep, self-study"},
+     2: {"name": "School", "color": "#fbc02d", "emoji": "🏫", "description": "Classes, exams, college, lectures"},
+     3: {"name": "Projects", "color": "#4a148c", "emoji": "💻", "description": "Coding, builds, writing, research"},
+     4: {"name": "Exercise", "color": "#1b5e20", "emoji": "🏃", "description": "Gym, run, walk, workout"},
+     5: {"name": "Social", "color": "#e91e63", "emoji": "💬", "description": "Friends, family, gatherings, calls"},
+     6: {"name": "Rest & Recuperation", "color": "#03a9f4", "emoji": "🛋️", "description": "Media, games, shows, recharge"},
+     7: {"name": "Chores", "color": "#795548", "emoji": "🧹", "description": "Maintenance, cleaning, personal admin"},
+     8: {"name": "Travel", "color": "#009688", "emoji": "🚆", "description": "Transit, commute, flights, trips"},
+     9: {"name": "Miscellaneous", "color": "#9e9e9e", "emoji": "📦", "description": "Meals, waiting, routine"}
 }
+
+
+def load_categories() -> Dict[int, dict]:
+    """Load category metadata dynamically from data/categories.json with fallback."""
+    if os.path.exists(CATEGORIES_FILE):
+        try:
+            with open(CATEGORIES_FILE, "r", encoding="utf-8-sig") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                loaded: Dict[int, dict] = {}
+                for k, v in raw.items():
+                    if isinstance(v, dict):
+                        code = int(k)
+                        loaded[code] = {
+                            "name": str(v.get("name", f"Category {code}")),
+                            "color": str(v.get("color", "#9e9e9e")),
+                            "emoji": str(v.get("emoji", v.get("icon", "🏷️"))),
+                            "description": str(v.get("description", "")),
+                        }
+                # Ensure system codes -2, -1, 0 always exist
+                for sys_code in (-2, -1, 0):
+                    if sys_code not in loaded:
+                        loaded[sys_code] = dict(DEFAULT_CATEGORY_INFO[sys_code])
+                return loaded
+        except Exception as e:
+            print(f"Warning: could not read {CATEGORIES_FILE}: {e}")
+    return {k: dict(v) for k, v in DEFAULT_CATEGORY_INFO.items()}
+
+
+def save_categories(cats: Dict[int, dict]) -> None:
+    """Atomically persist category metadata to data/categories.json."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    serializable = {str(k): v for k, v in sorted(cats.items(), key=lambda x: x[0])}
+    tmp = CATEGORIES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(serializable, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, CATEGORIES_FILE)
+
+
+CATEGORY_INFO: Dict[int, dict] = load_categories()
 
 DEFAULT_PALETTE = {
     -2: "#1a1b26", # Unfilled / Blank (matches canvas background)
@@ -438,15 +506,12 @@ THEME_HEATMAP_STYLES = {
 TAG_TO_CATEGORY: Dict[str, int] = {
     # 0: Sleep
     'sleep': 0, 'asleep': 0, 'nap': 0,
-    # 1: Study (Academics & Semester Course Codes)
-    'csd1001': 1, 'sns1001': 1, 'ece1001': 1, 'phy1011': 1, 'soe4801': 1, 'mat1003': 1,
-    'csd': 1, 'sns': 1, 'mat': 1,
+    # 1: Study
     'math': 1, 'phy': 1, 'physics': 1, 'cs': 1, 'study': 1, 'chem': 1, 'chemistry': 1,
-    'eng': 1, 'english': 1, 'notes': 1, 'pyp': 1, 'pyq': 1, 'ece': 1, 'evs': 1,
-    'quiz': 1, 'interview': 1, 'duolingo': 1, 'astro': 1,
+    'eng': 1, 'english': 1, 'notes': 1, 'reading': 1, 'quiz': 1, 'interview': 1, 'duolingo': 1,
     # 2: School
-    'college': 2, 'exams': 2, 'exam': 2, 'snu': 2, 'uni': 2, 'practicals': 2,
-    'pace': 2, 'orientation': 2, 'seminar': 2, 'soe': 2,
+    'college': 2, 'exams': 2, 'exam': 2, 'uni': 2, 'practicals': 2,
+    'orientation': 2, 'seminar': 2, 'lecture': 2,
     # 3: Projects
     'coding': 3, 'mnemosyne': 3, 'write': 3, 'project': 3, 'projects': 3, 'ai': 3,
     'portfolio': 3, 'celestia': 3, 'aletheia': 3, 'prometheus': 3, 'strategen': 3,
@@ -523,36 +588,6 @@ def save_headlines(headlines: Dict[str, str]):
     except Exception as e:
         print(f"Error saving headlines: {e}")
 
-def load_timetable_template() -> Dict[str, list]:
-    """Load weekly recurring timetable templates."""
-    if os.path.exists(TIMETABLE_FILE):
-        try:
-            with open(TIMETABLE_FILE, "r", encoding="utf-8-sig") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    return data
-        except Exception as e:
-            print(f"Warning: could not read {TIMETABLE_FILE}: {e}")
-    return {
-        "Monday": [], "Tuesday": [], "Wednesday": [], "Thursday": [],
-        "Friday": [], "Saturday": [], "Sunday": []
-    }
-
-def save_timetable_template(template: Dict[str, list]):
-    """Save weekly recurring timetable templates."""
-    try:
-        temp_file = TIMETABLE_FILE + ".tmp"
-        with open(temp_file, "w", encoding="utf-8") as f:
-            json.dump(template, f, indent=2, ensure_ascii=False)
-        os.replace(temp_file, TIMETABLE_FILE)
-    except Exception as e:
-        print(f"Error saving timetable template: {e}")
-
-def get_ghost_entries_for_date(date_str: str) -> Dict[int, dict]:
-    """Returns ghost template entries mapped by block_index for a specific date (disabled)."""
-    # Timetable ghost suggestions disabled per user request
-    return {}
-
 def load_course_targets() -> Dict[str, float]:
     """Load weekly target hours per course/tag from course_targets.json."""
     if os.path.exists(COURSE_TARGETS_FILE):
@@ -563,15 +598,7 @@ def load_course_targets() -> Dict[str, float]:
                     return {str(k): float(v) for k, v in data.items()}
         except Exception as e:
             print(f"Warning: could not read {COURSE_TARGETS_FILE}: {e}")
-    return {
-        "#csd1001": 8.0,
-        "#mat1003": 6.0,
-        "#ece1001": 5.0,
-        "#phy1011": 5.0,
-        "#soe4801": 3.0,
-        "#sns1001": 3.0,
-        "#projects": 10.0
-    }
+    return {}
 
 def save_course_targets(targets: Dict[str, float]):
     """Save weekly target hours per course/tag to course_targets.json."""
@@ -646,8 +673,7 @@ class DataEngine:
     def get_blocks_for_date(self, date_str: str) -> List[dict]:
         day_df = self.df[self.df["date"] == date_str]
         existing_blocks = {row["block_index"]: row for _, row in day_df.iterrows()}
-        ghost_map = get_ghost_entries_for_date(date_str)
-        
+
         result = []
         for i in range(48):
             if i in existing_blocks:
@@ -656,34 +682,16 @@ class DataEngine:
                 tags_str = str(row["all_tags_array"]) if pd.notna(row["all_tags_array"]) else ""
                 tags_list = [t for t in tags_str.split(";") if t]
                 primary_code = int(row["primary_category_code"])
-                
-                if not entry_str.strip() and i in ghost_map:
-                    ghost = ghost_map[i]
-                    result.append({
-                        "date": date_str,
-                        "block_index": i,
-                        "time_label": str(row["time_label"]),
-                        "entry": "",
-                        "primary_category_code": -2,
-                        "all_tags": [],
-                        "is_ghost": True,
-                        "ghost_entry": ghost["entry"],
-                        "ghost_category_code": ghost["category_code"],
-                        "ghost_category_color": ghost["category_color"]
-                    })
-                else:
-                    result.append({
-                        "date": date_str,
-                        "block_index": i,
-                        "time_label": str(row["time_label"]),
-                        "entry": entry_str,
-                        "primary_category_code": primary_code,
-                        "all_tags": tags_list,
-                        "is_ghost": False,
-                        "ghost_entry": None
-                    })
+
+                result.append({
+                    "date": date_str,
+                    "block_index": i,
+                    "time_label": str(row["time_label"]),
+                    "entry": entry_str,
+                    "primary_category_code": primary_code,
+                    "all_tags": tags_list,
+                })
             else:
-                ghost = ghost_map.get(i)
                 result.append({
                     "date": date_str,
                     "block_index": i,
@@ -691,10 +699,6 @@ class DataEngine:
                     "entry": "",
                     "primary_category_code": -2,
                     "all_tags": [],
-                    "is_ghost": bool(ghost),
-                    "ghost_entry": ghost["entry"] if ghost else None,
-                    "ghost_category_code": ghost["category_code"] if ghost else -2,
-                    "ghost_category_color": ghost["category_color"] if ghost else None
                 })
         return result
 
@@ -775,34 +779,22 @@ class DataEngine:
             "results": records
         }
 
-    def get_week_matrix(self, date_str: str, view_mode: str = "calendar") -> dict:
+    def get_week_matrix(self, date_str: str, view_mode: str = "7d") -> dict:
         try:
             dt = datetime.date.fromisoformat(date_str)
         except Exception:
             dt = datetime.date.today()
 
         date_list: List[datetime.date] = []
-        if view_mode == "sunday":
-            # Traditional week starting on Sunday (Sunday -> Saturday)
-            # Python weekday(): Mon=0..Sun=6. Sunday diff: (dt.weekday() + 1) % 7
-            days_since_sunday = (dt.weekday() + 1) % 7
-            sunday = dt - datetime.timedelta(days=days_since_sunday)
-            date_list = [sunday + datetime.timedelta(days=i) for i in range(7)]
-            view_title = "Sun–Sat"
-        elif view_mode == "rolling7":
-            # Trailing 7 continuous days ending on selected date (full historical context)
+        if view_mode == "4w":
+            date_list = [dt - datetime.timedelta(days=27 - i) for i in range(28)]
+            view_title = "4 Weeks"
+        elif view_mode == "12w":
+            date_list = [dt - datetime.timedelta(days=83 - i) for i in range(84)]
+            view_title = "12 Weeks"
+        else:  # "7d" (or legacy "rolling7"/"calendar")
             date_list = [dt - datetime.timedelta(days=6 - i) for i in range(7)]
             view_title = "7 Days"
-        elif view_mode == "days3":
-            # 3-day focused triad centered on selected date: Yesterday, Today, Tomorrow
-            date_list = [dt - datetime.timedelta(days=1), dt, dt + datetime.timedelta(days=1)]
-            view_title = "3 Days"
-        else:
-            # Dynamic TODAY -> TODAY+6 (e.g. Tue -> Mon, Wed -> Tue)
-            date_list = [dt + datetime.timedelta(days=i) for i in range(7)]
-            start_w = date_list[0].strftime("%a")
-            end_w = date_list[-1].strftime("%a")
-            view_title = f"{start_w}–{end_w}"
 
         headlines_map = load_headlines()
         days_data = []
@@ -1247,24 +1239,51 @@ class DataEngine:
             "recurrence_suggestions": recurrence_suggestions
         }
 
-    def get_stats(self, date_str: str, range_type: str = "week") -> dict:
+    def get_stats(
+        self,
+        date_str: str,
+        range_type: str = "week",
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ) -> dict:
         try:
             dt = datetime.date.fromisoformat(date_str)
         except Exception:
             dt = datetime.date.today()
 
-        if range_type == "day":
+        if start_date and end_date:
+            try:
+                s_dt = datetime.date.fromisoformat(start_date)
+                e_dt = datetime.date.fromisoformat(end_date)
+                if s_dt > e_dt:
+                    s_dt, e_dt = e_dt, s_dt
+                sub_df = self.df[(self.df["date"] >= s_dt.isoformat()) & (self.df["date"] <= e_dt.isoformat())]
+                if s_dt == e_dt:
+                    title = f"Day · {s_dt.strftime('%b %d, %Y (%A)')}"
+                else:
+                    title = f"{s_dt.strftime('%b %d, %Y')} – {e_dt.strftime('%b %d, %Y')}"
+            except Exception:
+                sub_df = self.df[self.df["date"] == dt.isoformat()]
+                title = f"Day · {dt.strftime('%b %d, %Y (%A)')}"
+        elif range_type == "day":
             sub_df = self.df[self.df["date"] == dt.isoformat()]
-            title = f"Day Summary · {dt.strftime('%b %d, %Y (%A)')}"
+            title = f"Day · {dt.strftime('%b %d, %Y (%A)')}"
+        elif range_type == "4w":
+            start_dt = dt - datetime.timedelta(days=27)
+            sub_df = self.df[(self.df["date"] >= start_dt.isoformat()) & (self.df["date"] <= dt.isoformat())]
+            title = f"4 Weeks · {start_dt.strftime('%b %d')} – {dt.strftime('%b %d, %Y')}"
+        elif range_type == "12w":
+            start_dt = dt - datetime.timedelta(days=83)
+            sub_df = self.df[(self.df["date"] >= start_dt.isoformat()) & (self.df["date"] <= dt.isoformat())]
+            title = f"12 Weeks · {start_dt.strftime('%b %d')} – {dt.strftime('%b %d, %Y')}"
         elif range_type == "month":
             start_dt = dt - datetime.timedelta(days=29)
             sub_df = self.df[(self.df["date"] >= start_dt.isoformat()) & (self.df["date"] <= dt.isoformat())]
-            title = f"30-Day Summary · {start_dt.strftime('%b %d')} - {dt.strftime('%b %d, %Y')}"
-        else:  # week
-            monday = dt - datetime.timedelta(days=dt.weekday())
-            sunday = monday + datetime.timedelta(days=6)
-            sub_df = self.df[(self.df["date"] >= monday.isoformat()) & (self.df["date"] <= sunday.isoformat())]
-            title = f"Week Summary · {monday.strftime('%b %d')} - {sunday.strftime('%b %d, %Y')}"
+            title = f"30 Days · {start_dt.strftime('%b %d')} – {dt.strftime('%b %d, %Y')}"
+        else:  # week (7 days ending on dt)
+            start_dt = dt - datetime.timedelta(days=6)
+            sub_df = self.df[(self.df["date"] >= start_dt.isoformat()) & (self.df["date"] <= dt.isoformat())]
+            title = f"7 Days · {start_dt.strftime('%b %d')} – {dt.strftime('%b %d, %Y')}"
 
         total_tracked_blocks = len(sub_df[sub_df["entry"].str.strip() != ""])
         total_tracked_hours = total_tracked_blocks * 0.5
@@ -1557,7 +1576,13 @@ class DataEngine:
             "diurnal_profile": diurnal_profile
         }
 
-    def get_extended_stats(self, days: int = 30, reference_date: Optional[str] = None) -> dict:
+    def get_extended_stats(
+        self,
+        days: int = 30,
+        reference_date: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ) -> dict:
         try:
             if reference_date:
                 ref_dt = datetime.date.fromisoformat(reference_date)
@@ -1566,7 +1591,20 @@ class DataEngine:
         except Exception:
             ref_dt = datetime.date.today()
 
-        if days > 0:
+        if start_date and end_date:
+            try:
+                s_dt = datetime.date.fromisoformat(start_date)
+                e_dt = datetime.date.fromisoformat(end_date)
+                if s_dt > e_dt:
+                    s_dt, e_dt = e_dt, s_dt
+                start_str = s_dt.isoformat()
+                end_str = e_dt.isoformat()
+                scoped_df = self.df[(self.df["date"] >= start_str) & (self.df["date"] <= end_str)]
+            except Exception:
+                start_str = ref_dt.isoformat()
+                end_str = ref_dt.isoformat()
+                scoped_df = self.df[self.df["date"] == start_str]
+        elif days > 0:
             start_dt = ref_dt - datetime.timedelta(days=days - 1)
             start_str = start_dt.isoformat()
             end_str = ref_dt.isoformat()
@@ -1631,7 +1669,7 @@ class DataEngine:
                 else:
                     sri_status = "Variable Sleep Rhythm (Social Jetlag Risk)"
 
-        # 3. Day-of-Week Focus Rhythm (Historical Average)
+        # 3. Day-of-Week Focus Rhythm (Scoped to selected range)
         day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         day_rhythm = []
         peak_day = "Wednesday"
@@ -1639,30 +1677,48 @@ class DataEngine:
         lowest_day = "Saturday"
         lowest_day_hours = 999.0
 
-        if not self.df.empty:
-            all_df = self.df.copy()
-            all_df["dt"] = pd.to_datetime(all_df["date"], errors="coerce")
-            all_df = all_df.dropna(subset=["dt"])
-            all_df["weekday_name"] = all_df["dt"].dt.day_name()
-            all_df["is_deep"] = all_df["primary_category_code"].isin([1, 2, 3])
+        if not scoped_df.empty:
+            rhythm_df = scoped_df.copy()
+            rhythm_df["dt"] = pd.to_datetime(rhythm_df["date"], errors="coerce")
+            rhythm_df = rhythm_df.dropna(subset=["dt"])
+            rhythm_df["weekday_name"] = rhythm_df["dt"].dt.day_name()
+            rhythm_df["is_deep"] = rhythm_df["primary_category_code"].isin([1, 2, 3])
 
             for d_name in day_names:
-                sub = all_df[all_df["weekday_name"] == d_name]
-                n_uniq = max(1, len(sub["date"].unique()))
+                sub = rhythm_df[rhythm_df["weekday_name"] == d_name]
+                n_uniq = len(sub["date"].unique())
                 d_deep_blocks = len(sub[sub["is_deep"]])
-                avg_h = round((d_deep_blocks * 0.5) / n_uniq, 2)
+                avg_h = round((d_deep_blocks * 0.5) / n_uniq, 2) if n_uniq > 0 else 0.0
                 day_rhythm.append({
                     "day": d_name[:3],
                     "day_full": d_name,
                     "avg_focus_hours": avg_h,
                     "sample_days": n_uniq
                 })
-                if avg_h > peak_day_hours:
+                if n_uniq > 0 and avg_h >= peak_day_hours:
                     peak_day_hours = avg_h
                     peak_day = d_name
-                if avg_h < lowest_day_hours:
+                if n_uniq > 0 and avg_h < lowest_day_hours:
                     lowest_day_hours = avg_h
                     lowest_day = d_name
+
+        # 3b. 24-Hour Diurnal Focus & Peak Productive Hour (Scoped to selected range)
+        diurnal_focus = []
+        hour_totals = {h: 0.0 for h in range(24)}
+        for b in range(48):
+            b_sub = scoped_df[scoped_df["block_index"] == b] if not scoped_df.empty else scoped_df
+            dw_cnt = int((b_sub["primary_category_code"].isin([1, 2, 3])).sum()) if not b_sub.empty else 0
+            sl_cnt = int((b_sub["primary_category_code"] == 0).sum()) if not b_sub.empty else 0
+            diurnal_focus.append({
+                "block_index": b,
+                "deep_work_hours": round(dw_cnt * 0.5, 1),
+                "sleep_hours": round(sl_cnt * 0.5, 1),
+            })
+            hour_totals[b // 2] += dw_cnt * 0.5
+
+        best_hour = max(hour_totals.items(), key=lambda kv: kv[1])
+        peak_productive_hour = f"{best_hour[0]:02d}:00 - {(best_hour[0] + 1) % 24:02d}:00" if best_hour[1] > 0 else "—"
+        peak_productive_hour_hours = round(best_hour[1], 1)
         
         max_rhythm_h = max(1.0, max([d["avg_focus_hours"] for d in day_rhythm] or [1.0]))
         for d in day_rhythm:
@@ -1740,6 +1796,8 @@ class DataEngine:
                 break
 
         return {
+            "start_date": start_str,
+            "end_date": end_str,
             "days_analyzed": total_days_evaluated,
             "deep_work_hours": deep_work_hours,
             "shallow_work_hours": shallow_work_hours,
@@ -1755,6 +1813,9 @@ class DataEngine:
             "peak_day_hours": peak_day_hours,
             "lowest_day": lowest_day,
             "lowest_day_hours": lowest_day_hours,
+            "peak_productive_hour": peak_productive_hour,
+            "peak_productive_hour_hours": peak_productive_hour_hours,
+            "diurnal_focus": diurnal_focus,
             "quadrant_data": quadrant_data,
             "max_stretch_today": max_stretch_today,
             "avg_bout_hours": avg_bout_hours,
@@ -1781,6 +1842,22 @@ class HeatmapGenerator:
         self.last_generated_time: Optional[str] = None
         self.version = 0
 
+    @staticmethod
+    def _format_date_label(date_str: str, fmt: str = "iso_day") -> str:
+        try:
+            dt = datetime.date.fromisoformat(str(date_str))
+        except Exception:
+            return str(date_str)
+        if fmt == "short_md":
+            return f"{dt.strftime('%m/%d')} {dt.strftime('%a')}"
+        if fmt == "day_mon":
+            return dt.strftime("%d %b")
+        if fmt == "weekday_d":
+            return f"{dt.strftime('%a')} {dt.strftime('%d')}"
+        if fmt == "iso":
+            return dt.isoformat()
+        return f"{dt.isoformat()} {dt.strftime('%a')}"
+
     def schedule_render(self):
         try:
             loop = asyncio.get_running_loop()
@@ -1804,9 +1881,33 @@ class HeatmapGenerator:
             self.last_generated_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             self.version += 1
 
+    @staticmethod
+    def _generate_empty_png_bytes(theme: str = "tokyo-night") -> bytes:
+        theme_style = THEME_HEATMAP_STYLES.get(theme, THEME_HEATMAP_STYLES["tokyo-night"])
+        bg_col = theme_style.get("bg", "#1a1b26")
+        text_col = theme_style.get("subtext", "#a9b1d6")
+        fig, ax = plt.subplots(figsize=(12, 3.2), facecolor=bg_col)
+        ax.set_facecolor(bg_col)
+        ax.axis("off")
+        ax.text(
+            0.5, 0.5,
+            "No time blocks logged yet.\nLog your first blocks to generate your heatmap.",
+            ha="center", va="center", color=text_col, fontsize=13, family="monospace"
+        )
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=110, facecolor=bg_col, edgecolor="none")
+        plt.close(fig)
+        buf.seek(0)
+        return buf.getvalue()
+
     def _generate_png(self):
         df = self.data_engine.df.copy()
         if df.empty:
+            if os.path.exists(self.output_path):
+                try:
+                    os.remove(self.output_path)
+                except OSError:
+                    pass
             return
 
         pivot_df = df.pivot(index="date", columns="block_index", values="primary_category_code")
@@ -1822,6 +1923,9 @@ class HeatmapGenerator:
         mnemosyne_palette = dict(theme_style.get("palette", DEFAULT_PALETTE))
         mnemosyne_palette[-2] = theme_style.get("unfilled", "#16161e")
         mnemosyne_palette[-1] = theme_style.get("unmatched", "#565f89")
+        for code, info in CATEGORY_INFO.items():
+            if code not in mnemosyne_palette:
+                mnemosyne_palette[code] = info.get("color", "#9e9e9e")
 
         sorted_keys = sorted(mnemosyne_palette.keys())
         cmap = mcolors.ListedColormap([mnemosyne_palette[k] for k in sorted_keys])
@@ -1857,16 +1961,17 @@ class HeatmapGenerator:
         ax.set_xticklabels(x_labels, rotation=0, color="#a9b1d6")
 
         # Simplify y-axis tick labels if too many days
+        date_fmt = load_config().get("heatmap_date_format", "iso_day")
         y_step = max(1, total_days // 40)
         y_ticks = list(range(0, total_days, y_step))
-        y_labels = [pivot_df.index[i] for i in y_ticks]
+        y_labels = [self._format_date_label(pivot_df.index[i], date_fmt) for i in y_ticks]
         ax.set_yticks([y + 0.5 for y in y_ticks])
         ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6")
 
         plt.tight_layout()
         pos = ax.get_position()
         self.last_metadata = {
-            "range": range_type,
+            "range": "all",
             "dates": list(pivot_df.index),
             "bbox": {
                 "left": round(float(pos.x0), 4),
@@ -1948,7 +2053,10 @@ class HeatmapGenerator:
 
         unfilled_col = theme_style.get("unfilled", bg_col)
         unmatched_col = theme_style.get("unmatched", "#565f89")
-        raw_palette = theme_style.get("palette", DEFAULT_PALETTE)
+        raw_palette = dict(theme_style.get("palette", DEFAULT_PALETTE))
+        for code, info in CATEGORY_INFO.items():
+            if code not in raw_palette:
+                raw_palette[code] = info.get("color", "#9e9e9e")
 
         # If category isolation is enabled, dim others using theme dim color
         palette_to_use = {}
@@ -2000,24 +2108,19 @@ class HeatmapGenerator:
         ax.set_xticklabels(x_labels, rotation=0, color="#a9b1d6")
 
         # Y-axis ticks
+        date_fmt = load_config().get("heatmap_date_format", "iso_day")
         num_dates = len(pivot_df)
         if num_dates <= 35:
             y_ticks = list(range(num_dates))
-            y_labels = []
-            for d in pivot_df.index:
-                try:
-                    dt = datetime.date.fromisoformat(d)
-                    y_labels.append(f"{d} {dt.strftime('%a')}")
-                except Exception:
-                    y_labels.append(d)
+            y_labels = [self._format_date_label(d, date_fmt) for d in pivot_df.index]
             ax.set_yticks([y + 0.5 for y in y_ticks])
-            ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=8)
+            ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=9)
         else:
             y_step = max(1, num_dates // 35)
             y_ticks = list(range(0, num_dates, y_step))
-            y_labels = [pivot_df.index[i] for i in y_ticks]
+            y_labels = [self._format_date_label(pivot_df.index[i], date_fmt) for i in y_ticks]
             ax.set_yticks([y + 0.5 for y in y_ticks])
-            ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=8)
+            ax.set_yticklabels(y_labels, rotation=0, color="#a9b1d6", fontsize=9)
 
         plt.tight_layout()
         pos = ax.get_position()
@@ -2037,14 +2140,27 @@ class HeatmapGenerator:
         buf.seek(0)
         return buf.getvalue()
 
-    def get_scoped_matrix(self, range_type: str = "30d", reference_date: Optional[str] = None) -> dict:
+    def get_scoped_matrix(self, range_type: str = "30d", reference_date: Optional[str] = None, theme: str = "tokyo-night") -> dict:
         df = self.data_engine.df.copy()
+        theme_style = THEME_HEATMAP_STYLES.get(theme, {})
+        theme_colors = dict(theme_style.get("palette", {}))
+        if "unfilled" in theme_style:
+            theme_colors[-2] = theme_style["unfilled"]
+        if "unmatched" in theme_style:
+            theme_colors[-1] = theme_style["unmatched"]
+        palette = {}
+        for code, info in CATEGORY_INFO.items():
+            palette[str(code)] = {
+                "name": info["name"],
+                "color": theme_colors.get(code, info["color"]),
+            }
+
         if df.empty:
-            return {"dates": [], "bbox": {}, "grid": {}, "category_info": CATEGORY_INFO}
+            return {"dates": [], "bbox": {}, "grid": {}, "category_info": CATEGORY_INFO, "palette": palette}
 
         all_dates = sorted(df["date"].unique())
         if not all_dates:
-            return {"dates": [], "bbox": {}, "grid": {}, "category_info": CATEGORY_INFO}
+            return {"dates": [], "bbox": {}, "grid": {}, "category_info": CATEGORY_INFO, "palette": palette}
 
         ref_date = reference_date if (reference_date and reference_date in all_dates) else all_dates[-1]
 
@@ -2083,13 +2199,20 @@ class HeatmapGenerator:
                 "tags": [t for t in tags.split(";") if t]
             }
 
+        date_fmt = load_config().get("heatmap_date_format", "iso_day")
         dates_meta = []
         for d in selected_dates:
+            fmt_lbl = self._format_date_label(d, date_fmt)
             try:
                 dt_obj = datetime.date.fromisoformat(d)
-                dates_meta.append({"date": d, "weekday": dt_obj.strftime("%A"), "weekday_short": dt_obj.strftime("%a")})
+                dates_meta.append({
+                    "date": d,
+                    "formatted_label": fmt_lbl,
+                    "weekday": dt_obj.strftime("%A"),
+                    "weekday_short": dt_obj.strftime("%a")
+                })
             except Exception:
-                dates_meta.append({"date": d, "weekday": "", "weekday_short": ""})
+                dates_meta.append({"date": d, "formatted_label": fmt_lbl, "weekday": "", "weekday_short": ""})
 
         bbox = getattr(self, "last_metadata", {}).get("bbox", {
             "left": 0.08, "right": 0.98, "top": 0.05, "bottom": 0.95
@@ -2100,7 +2223,8 @@ class HeatmapGenerator:
             "dates": dates_meta,
             "bbox": bbox,
             "grid": matrix_lookup,
-            "category_info": CATEGORY_INFO
+            "category_info": CATEGORY_INFO,
+            "palette": palette
         }
 
 
@@ -2213,9 +2337,6 @@ class HeadlineRequest(BaseModel):
     date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
     headline: str
 
-class TimetableTemplateRequest(BaseModel):
-    template: Dict[str, List[dict]]
-
 class CourseTargetsRequest(BaseModel):
     targets: Dict[str, float]
 
@@ -2277,11 +2398,12 @@ async def upsert_blocks(payload: BatchUpdateRequest):
 @app.get("/api/week")
 def get_week(
     date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
-    view: Optional[str] = Query("calendar")
+    view: Optional[str] = Query("7d")
 ):
     target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
-    valid_views = {"calendar", "forward7", "sunday", "rolling7", "days3"}
-    view_mode = view.strip() if view and view.strip() in valid_views else "calendar"
+    valid_views = {"7d", "4w", "12w", "rolling7", "calendar"}
+    raw_view = view.strip() if view and view.strip() in valid_views else "7d"
+    view_mode = "7d" if raw_view in ("rolling7", "calendar") else raw_view
     return data_engine.get_week_matrix(target_date, view_mode=view_mode)
 
 @app.get("/api/last-week")
@@ -2309,12 +2431,16 @@ def get_suggestions(
 @app.get("/api/stats")
 def get_stats(
     date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
-    range: Optional[str] = Query("week")
+    range: Optional[str] = Query("week"),
+    start_date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    end_date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
 ):
     target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
-    valid_ranges = {"day", "week", "month"}
+    valid_ranges = {"day", "week", "4w", "12w", "month"}
     range_type = range.strip() if range and range.strip() in valid_ranges else "week"
-    return data_engine.get_stats(date_str=target_date, range_type=range_type)
+    s_date = start_date.strip() if start_date and start_date.strip() else None
+    e_date = end_date.strip() if end_date and end_date.strip() else None
+    return data_engine.get_stats(date_str=target_date, range_type=range_type, start_date=s_date, end_date=e_date)
 
 @app.get("/api/heatmap")
 def get_heatmap(
@@ -2365,7 +2491,12 @@ def get_heatmap(
                 "X-Heatmap-Theme": "tokyo-night"
             }
         )
-    raise HTTPException(status_code=404, detail="Heatmap could not be generated yet.")
+    empty_png = heatmap_gen._generate_empty_png_bytes(theme=theme_val)
+    return Response(
+        content=empty_png,
+        media_type="image/png",
+        headers={"Cache-Control": "no-cache, must-revalidate", "X-Heatmap-Empty": "true"}
+    )
 
 @app.get("/api/heatmap/palettes")
 def get_heatmap_palettes():
@@ -2425,6 +2556,78 @@ def get_categories():
         "categories": CATEGORY_INFO,
         "tags_mapping_sample": {k: v for i, (k, v) in enumerate(TAG_TO_CATEGORY.items()) if i < 30}
     }
+
+
+class CategoryUpsertRequest(BaseModel):
+    code: Optional[int] = None
+    name: str = Field(..., min_length=1, max_length=40)
+    color: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    emoji: str = "🏷️"
+    description: str = ""
+
+
+@app.post("/api/categories")
+async def upsert_category_endpoint(payload: CategoryUpsertRequest):
+    clean_name = payload.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Category name cannot be empty.")
+
+    if payload.code is not None:
+        code = int(payload.code)
+        if code in (-2, -1):
+            raise HTTPException(status_code=400, detail=f"System category {code} is locked and cannot be modified.")
+        if code == 0 and clean_name.lower() != "sleep":
+            raise HTTPException(status_code=400, detail="Category 0 (Sleep) cannot be semantically repurposed.")
+    else:
+        existing_custom = [c for c in CATEGORY_INFO.keys() if c >= 10]
+        code = (max(existing_custom) + 1) if existing_custom else 10
+
+    CATEGORY_INFO[code] = {
+        "name": clean_name,
+        "color": payload.color,
+        "emoji": (payload.emoji or "🏷️").strip() or "🏷️",
+        "description": payload.description.strip(),
+    }
+    save_categories(CATEGORY_INFO)
+    heatmap_gen.schedule_render()
+    return {"success": True, "code": code, "category": CATEGORY_INFO[code], "categories": CATEGORY_INFO}
+
+
+@app.delete("/api/categories/{code}")
+async def delete_category_endpoint(code: int):
+    if code in (-2, -1, 0) or code < 10:
+        raise HTTPException(status_code=400, detail=f"Built-in or system category {code} cannot be deleted.")
+    if code not in CATEGORY_INFO:
+        raise HTTPException(status_code=404, detail=f"Category {code} not found.")
+
+    del CATEGORY_INFO[code]
+    save_categories(CATEGORY_INFO)
+
+    # Reassign tags in tags_custom.json and TAG_TO_CATEGORY to -1
+    custom_tags = load_custom_tags()
+    changed_tags = False
+    for t_name, c_code in list(custom_tags.items()):
+        if c_code == code:
+            custom_tags[t_name] = -1
+            changed_tags = True
+    if changed_tags:
+        save_custom_tags(custom_tags)
+
+    for t_name, c_code in list(TAG_TO_CATEGORY.items()):
+        if c_code == code:
+            TAG_TO_CATEGORY[t_name] = -1
+
+    async with data_engine.lock:
+        if not data_engine.df.empty:
+            mask = data_engine.df["primary_category_code"] == code
+            if mask.any():
+                data_engine.df.loc[mask, "primary_category_code"] = -1
+                temp_csv = data_engine.csv_path + ".tmp"
+                data_engine.df.to_csv(temp_csv, index=False)
+                os.replace(temp_csv, data_engine.csv_path)
+
+    heatmap_gen.schedule_render()
+    return {"success": True, "deleted_code": code, "categories": CATEGORY_INFO}
 
 @app.get("/api/top-tags")
 def get_top_tags(
@@ -2538,12 +2741,13 @@ async def find_replace(payload: FindReplaceRequest):
 @app.get("/api/heatmap/matrix")
 def get_heatmap_matrix(
     range: Optional[str] = Query("30d"),
-    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    theme: Optional[str] = Query("tokyo-night")
 ):
     target_date = date.strip() if date and date.strip() else None
     valid_ranges = {"7d", "14d", "30d", "90d", "all"}
     range_val = range.strip() if range and range.strip() in valid_ranges else "30d"
-    return heatmap_gen.get_scoped_matrix(range_type=range_val, reference_date=target_date)
+    return heatmap_gen.get_scoped_matrix(range_type=range_val, reference_date=target_date, theme=theme or "tokyo-night")
 
 @app.get("/analytics/search")
 def analytics_search(
@@ -2581,32 +2785,6 @@ async def save_headline_endpoint(payload: HeadlineRequest):
     git_saver.schedule_sync()
     return {"success": True, "date": payload.date, "headline": clean_headline}
 
-@app.get("/api/timetable/template")
-def get_timetable_template():
-    return {"template": load_timetable_template()}
-
-@app.post("/api/timetable/template")
-async def save_timetable_template_endpoint(payload: TimetableTemplateRequest):
-    save_timetable_template(payload.template)
-    git_saver.schedule_sync()
-    return {"success": True, "template": payload.template}
-
-@app.get("/api/timetable/ghost")
-def get_timetable_ghost(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
-    target_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
-    return {"date": target_date, "ghost_entries": get_ghost_entries_for_date(target_date)}
-
-@app.get("/api/course-pacing")
-def get_course_pacing_endpoint(date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")):
-    ref_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
-    return data_engine.get_course_pacing(ref_date)
-
-@app.post("/api/course-targets")
-async def save_course_targets_endpoint(payload: CourseTargetsRequest):
-    save_course_targets(payload.targets)
-    git_saver.schedule_sync()
-    return {"success": True, "targets": payload.targets}
-
 @app.get("/api/chronobiology")
 def get_chronobiology_endpoint(
     days: Optional[int] = Query(30),
@@ -2643,6 +2821,7 @@ class SettingsRequest(BaseModel):
     obsidian_vault_dir: str = ""
     obsidian_sync_enabled: bool = False
     git_sync_enabled: bool = False
+    heatmap_date_format: str = "iso_day"
 
 @app.get("/api/settings")
 def get_settings_endpoint():
@@ -2664,6 +2843,8 @@ def get_settings_endpoint():
         "obsidian_sync_enabled": bool(cfg.get("obsidian_sync_enabled", False)),
         "obsidian_vault_exists": vault_exists,
         "git_sync_enabled": bool(cfg.get("git_sync_enabled", False)),
+        "heatmap_date_format": cfg.get("heatmap_date_format", "iso_day"),
+        "is_sample_data": bool(cfg.get("is_sample_data", False)),
         "data_dir": DATA_DIR,
         "data_file_exists": os.path.exists(CSV_PATH),
         "total_log_records": total_records,
@@ -2676,6 +2857,9 @@ def save_settings_endpoint(payload: SettingsRequest):
     current["obsidian_vault_dir"] = payload.obsidian_vault_dir.strip()
     current["obsidian_sync_enabled"] = bool(payload.obsidian_sync_enabled)
     current["git_sync_enabled"] = bool(payload.git_sync_enabled)
+    valid_fmts = {"iso_day", "short_md", "day_mon", "weekday_d", "iso"}
+    if payload.heatmap_date_format in valid_fmts:
+        current["heatmap_date_format"] = payload.heatmap_date_format
     save_config(current)
 
     # Synchronize with plugin manager state
@@ -2707,14 +2891,158 @@ def export_backup_endpoint():
         filename=f"mnemosyne_backup_{timestamp}.csv"
     )
 
+
+class DataResetRequest(BaseModel):
+    keep_tags: bool = True
+
+
+@app.post("/api/data/reset")
+async def reset_data_endpoint(payload: Optional[DataResetRequest] = None):
+    keep_tags = payload.keep_tags if payload is not None else True
+    os.makedirs(BACKUPS_DIR, exist_ok=True)
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = os.path.join(BACKUPS_DIR, f"pre_reset_{timestamp}.csv")
+
+    async with data_engine.lock:
+        if os.path.exists(CSV_PATH):
+            shutil.copyfile(CSV_PATH, backup_path)
+
+        # Atomically overwrite time_logs.csv with 6-column header only
+        tmp_csv = CSV_PATH + ".tmp"
+        with open(tmp_csv, "w", encoding="utf-8", newline="") as f:
+            f.write("date,block_index,time_label,entry,primary_category_code,all_tags_array\n")
+        os.replace(tmp_csv, CSV_PATH)
+
+        # Reset headlines.json and course_targets.json
+        for json_path in (HEADLINES_FILE, COURSE_TARGETS_FILE):
+            tmp_j = json_path + ".tmp"
+            with open(tmp_j, "w", encoding="utf-8") as f:
+                json.dump({}, f, indent=2)
+            os.replace(tmp_j, json_path)
+
+        if not keep_tags:
+            tmp_t = TAGS_CUSTOM_FILE + ".tmp"
+            with open(tmp_t, "w", encoding="utf-8") as f:
+                json.dump({}, f, indent=2)
+            os.replace(tmp_t, TAGS_CUSTOM_FILE)
+
+        # Update config is_sample_data = False
+        cfg = load_config()
+        cfg["is_sample_data"] = False
+        save_config(cfg)
+
+        # Reload DataEngine in memory & remove stale heatmap PNG
+        data_engine.load()
+        if os.path.exists(HEATMAP_PATH):
+            try:
+                os.remove(HEATMAP_PATH)
+            except OSError:
+                pass
+
+    return {
+        "success": True,
+        "keep_tags": keep_tags,
+        "backup_path": backup_path,
+        "is_sample_data": False
+    }
+
+
+@app.post("/api/import/backup")
+async def import_backup_endpoint(file: UploadFile = File(...)):
+    raw_bytes = await file.read()
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="Uploaded file must be UTF-8 encoded CSV.")
+
+    reader = csv.reader(io.StringIO(text))
+    rows = list(reader)
+    expected_header = ["date", "block_index", "time_label", "entry", "primary_category_code", "all_tags_array"]
+    if not rows or [c.strip() for c in rows[0]] != expected_header:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid CSV header. Expected: {','.join(expected_header)}"
+        )
+
+    for idx, r in enumerate(rows[1:], start=2):
+        if len(r) != 6:
+            raise HTTPException(status_code=400, detail=f"Row {idx} does not have 6 columns.")
+        try:
+            b_idx = int(r[1])
+            if not (0 <= b_idx <= 47):
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Row {idx} has invalid block_index '{r[1]}' (must be 0..47).")
+
+    os.makedirs(BACKUPS_DIR, exist_ok=True)
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = os.path.join(BACKUPS_DIR, f"pre_import_{timestamp}.csv")
+
+    async with data_engine.lock:
+        if os.path.exists(CSV_PATH):
+            shutil.copyfile(CSV_PATH, backup_path)
+
+        tmp_csv = CSV_PATH + ".tmp"
+        with open(tmp_csv, "w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(expected_header)
+            writer.writerows(rows[1:])
+        os.replace(tmp_csv, CSV_PATH)
+
+        cfg = load_config()
+        cfg["is_sample_data"] = False
+        save_config(cfg)
+
+        data_engine.load()
+        heatmap_gen._generate_png()
+
+    return {
+        "success": True,
+        "imported_rows": len(rows) - 1,
+        "backup_path": backup_path,
+        "is_sample_data": False
+    }
+
+
+@app.get("/api/system/diagnostics")
+def get_system_diagnostics():
+    cfg = load_config()
+    vault_dir = (
+        cfg.get("obsidian_vault_dir", "").strip()
+        or cfg.get("plugin_settings", {}).get("obsidian_sync", {}).get("vault_dir", "").strip()
+    )
+    total_rows = len(data_engine.df) if (data_engine and hasattr(data_engine, "df")) else 0
+    return {
+        "app_name": "Nemo (Project Mnemosyne)",
+        "app_version": APP_VERSION,
+        "os": platform.platform(),
+        "python_version": sys.version.split()[0],
+        "data_files": {
+            "time_logs_csv": os.path.exists(CSV_PATH),
+            "time_logs_rows": total_rows,
+            "categories_json": os.path.exists(CATEGORIES_FILE),
+            "tags_custom_json": os.path.exists(TAGS_CUSTOM_FILE),
+            "headlines_json": os.path.exists(HEADLINES_FILE),
+            "config_json": os.path.exists(CONFIG_FILE),
+        },
+        "active_plugins": sorted(list(plugin_manager.active_instances.keys())),
+        "vault_configured": bool(vault_dir),
+        "vault_exists": bool(vault_dir and os.path.isdir(vault_dir)),
+        "is_sample_data": bool(cfg.get("is_sample_data", False)),
+    }
+
 @app.get("/api/stats/extended")
 def get_extended_stats_endpoint(
     days: Optional[int] = Query(30),
-    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    start_date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    end_date: Optional[str] = Query(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
 ):
     ref_date = date.strip() if date and date.strip() else datetime.date.today().isoformat()
     d = days if days is not None and 0 <= days <= 365 else 30
-    return data_engine.get_extended_stats(days=d, reference_date=ref_date)
+    s_date = start_date.strip() if start_date and start_date.strip() else None
+    e_date = end_date.strip() if end_date and end_date.strip() else None
+    return data_engine.get_extended_stats(days=d, reference_date=ref_date, start_date=s_date, end_date=e_date)
 
 RELEASES_METADATA = [
     {
