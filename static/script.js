@@ -157,7 +157,8 @@
   let activePaneId = 'pane-weekly';
   let weeklyTargetDate = '';
   let weeklyData = null;
-  let gridHorizonView = localStorage.getItem('mnemosyne_grid_view') || 'calendar';
+  const savedGridView = localStorage.getItem('mnemosyne_grid_view');
+  let gridHorizonView = ['7d', '4w', '12w'].includes(savedGridView) ? savedGridView : '7d';
   let heatmapRange = '30d';
   let heatmapCategoryFilter = null;
   let activeStatRange = 'week';
@@ -201,7 +202,6 @@
   const btnCloseShortcuts = document.getElementById('btn-close-shortcuts');
   const quickTagsList = document.getElementById('quick-tags-list');
   const themeSelect = document.getElementById('theme-select');
-  const btnQuickFillLastWeek = document.getElementById('btn-quick-fill-lastweek');
   const btnCopyMarkdownRecap = document.getElementById('btn-copy-markdown-recap');
   const btnDownloadMarkdownRecap = document.getElementById('btn-download-markdown-recap');
   const saveStatusPill = document.getElementById('save-status-pill');
@@ -301,18 +301,6 @@
   // Daily Headline Elements
   const dailyHeadlineInput = document.getElementById('daily-headline-input');
   const headlineSaveIndicator = document.getElementById('headline-save-indicator');
-
-  // Timetable & Ghost Elements
-  const btnOpenTimetable = document.getElementById('btn-open-timetable');
-  const timetableModal = document.getElementById('timetable-modal');
-  const btnCloseTimetable = document.getElementById('btn-close-timetable');
-  const btnCancelTimetable = document.getElementById('btn-cancel-timetable');
-  const btnSaveTimetable = document.getElementById('btn-save-timetable');
-  const btnAddTimetableSlot = document.getElementById('btn-add-timetable-slot');
-  const ttActiveDayHeading = document.getElementById('tt-active-day-heading');
-  const timetableSlotsList = document.getElementById('timetable-slots-list');
-  let currentTimetableTemplate = {};
-  let activeTimetableDay = 'Monday';
 
   // Course Targets & Pacing Elements
   const coursePacingList = document.getElementById('course-pacing-list');
@@ -460,10 +448,28 @@
     filterCategory.innerHTML = '<option value="">All Categories</option>';
     sortedKeys.forEach(code => {
       const info = categoryInfo[code] || MNEMOSYNE_PALETTE[code];
+      if (!info) return;
       const opt = document.createElement('option');
       opt.value = code;
       opt.textContent = `${code}: ${info.name}`;
       filterCategory.appendChild(opt);
+    });
+
+    // Also populate Tag Editor and Batch Tag Add dropdowns dynamically
+    document.querySelectorAll('.tag-category-select').forEach(sel => {
+      const prevVal = sel.value;
+      sel.innerHTML = '';
+      sortedKeys.filter(c => c >= 0).forEach(code => {
+        const info = categoryInfo[code] || MNEMOSYNE_PALETTE[code];
+        if (!info) return;
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = `${code}: ${info.name}`;
+        sel.appendChild(opt);
+      });
+      if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
+        sel.value = prevVal;
+      }
     });
   }
 
@@ -612,21 +618,57 @@
     }
   }
 
+  let daySuggestions = {};
+  let daySuggestionWeekday = '';
+
   // --- Daily Timeline Loading & Rendering ---
   async function loadBlocksForDate(dateStr) {
     currentDate = dateStr;
+    statsAnchorDate = dateStr;
     dateInput.value = dateStr;
-    weekdayLabel.textContent = getWeekdayName(dateStr);
+
+    const todayStr = getLocalDateString();
+    const wdName = getWeekdayName(dateStr);
+    const dateBar = document.getElementById('timeline-date-bar');
+    if (dateStr === todayStr) {
+      weekdayLabel.textContent = `${wdName} · TODAY`;
+      weekdayLabel.classList.add('is-today');
+      if (btnToday) {
+        btnToday.classList.add('is-today-active');
+        btnToday.classList.remove('needs-today-jump');
+      }
+      if (dateBar) dateBar.classList.remove('is-not-today');
+    } else {
+      const diffDays = Math.round((new Date(`${dateStr}T00:00:00`) - new Date(`${todayStr}T00:00:00`)) / 86400000);
+      const rel = diffDays < 0 ? `${Math.abs(diffDays)}d ago` : `+${diffDays}d`;
+      weekdayLabel.textContent = `${wdName} · ${rel}`;
+      weekdayLabel.classList.remove('is-today');
+      if (btnToday) {
+        btnToday.classList.remove('is-today-active');
+        btnToday.classList.add('needs-today-jump');
+      }
+      if (dateBar) dateBar.classList.add('is-not-today');
+    }
+
     clearSelection();
     hideAutocomplete();
+    daySuggestions = {};
+    daySuggestionWeekday = '';
 
     blocksList.innerHTML = '<div class="loading-placeholder">Loading 48 time blocks...</div>';
 
     try {
-      const res = await fetch(`/api/blocks?date=${encodeURIComponent(dateStr)}`);
+      const blocksPromise = fetch(`/api/blocks?date=${encodeURIComponent(dateStr)}`);
+      const sugPromise = (activePluginIds.has('timetable_sync') && window.MnemosyneTimetable)
+        ? window.MnemosyneTimetable.fetchSuggestions(dateStr)
+        : Promise.resolve({ blocks: {}, weekday: '' });
+
+      const [res, sugData] = await Promise.all([blocksPromise, sugPromise]);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       dayBlocks = data.blocks || [];
+      daySuggestions = (sugData && sugData.blocks) ? sugData.blocks : {};
+      daySuggestionWeekday = (sugData && sugData.weekday) ? sugData.weekday : '';
       renderDailyTimeline();
       loadQuickTags();
       loadHeadlineForDate(dateStr);
@@ -693,7 +735,13 @@
       input.className = 'block-input';
       input.id = `block-input-${idx}`;
       input.value = block.entry || '';
-      input.placeholder = 'Type activity or #tag...';
+      const sug = (!isFilled && activePluginIds.has('timetable_sync')) ? daySuggestions[String(idx)] : null;
+      if (sug) {
+        row.classList.add('block-row-ghost');
+        input.placeholder = `${sug.entry}  (Tab or ✓ to accept)`;
+      } else {
+        input.placeholder = 'Type activity or #tag...';
+      }
       input.autocomplete = 'off';
 
       // Attach autocomplete listeners
@@ -706,6 +754,63 @@
       renderTagChips(tagsWrap, block.all_tags || []);
 
       inputWrap.appendChild(input);
+      if (sug) {
+        const ghostControls = document.createElement('div');
+        ghostControls.className = 'tt-ghost-controls';
+        const isAuto = sug.source === 'auto';
+        const badgeLabel = isAuto ? 'Auto' : 'Timetable';
+
+        const badge = document.createElement('span');
+        badge.className = `tt-ghost-badge ${isAuto ? 'tt-ghost-auto' : 'tt-ghost-manual'}`;
+        badge.textContent = badgeLabel;
+        badge.title = isAuto
+          ? `Learned from ${sug.occurrences}/${sug.sample_size} past logs. Rewrite or ✕ to suppress.`
+          : 'From your recurring timetable (always overwritable).';
+
+        const acceptBtn = document.createElement('button');
+        acceptBtn.type = 'button';
+        acceptBtn.className = 'tt-ghost-btn tt-ghost-accept';
+        acceptBtn.textContent = '✓';
+        acceptBtn.title = 'Accept suggestion into log';
+        acceptBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        acceptBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          input.value = sug.entry;
+          row.classList.remove('block-row-ghost');
+          ghostControls.remove();
+          input.placeholder = 'Type activity or #tag...';
+          delete daySuggestions[String(idx)];
+          handleBlockBlur(idx, sug.entry);
+        });
+
+        ghostControls.appendChild(badge);
+        ghostControls.appendChild(acceptBtn);
+
+        if (isAuto) {
+          const dismissBtn = document.createElement('button');
+          dismissBtn.type = 'button';
+          dismissBtn.className = 'tt-ghost-btn tt-ghost-dismiss';
+          dismissBtn.textContent = '✕';
+          dismissBtn.title = 'Punish & stop suggesting this routine here';
+          dismissBtn.addEventListener('mousedown', (e) => e.preventDefault());
+          dismissBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            try {
+              await window.MnemosyneTimetable.punishSuggestion(daySuggestionWeekday, idx, sug.entry);
+              row.classList.remove('block-row-ghost');
+              ghostControls.remove();
+              input.placeholder = 'Type activity or #tag...';
+              delete daySuggestions[String(idx)];
+              showToast(`Suppressed "${sug.entry}" for this slot`);
+            } catch (err) {
+              showToast('Failed to suppress suggestion');
+            }
+          });
+          ghostControls.appendChild(dismissBtn);
+        }
+
+        inputWrap.appendChild(ghostControls);
+      }
       inputWrap.appendChild(tagsWrap);
 
       // Tooltip on time badge and category indicator
@@ -764,6 +869,20 @@
       });
 
       input.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab' && !e.shiftKey && !input.value.trim() && activePluginIds.has('timetable_sync') && daySuggestions[String(idx)]) {
+          e.preventDefault();
+          const accepted = daySuggestions[String(idx)].entry;
+          input.value = accepted;
+          row.classList.remove('block-row-ghost');
+          const gc = row.querySelector('.tt-ghost-controls');
+          if (gc) gc.remove();
+          input.placeholder = 'Type activity or #tag...';
+          delete daySuggestions[String(idx)];
+          handleBlockBlur(idx, accepted);
+          const nextInput = document.getElementById(`block-input-${idx + 1}`);
+          if (nextInput) nextInput.focus();
+          return;
+        }
         if (e.key === 'Enter') {
           e.preventDefault();
           input.blur();
@@ -961,9 +1080,18 @@
         ? `(${firstBlock.time_label.split(' - ')[0]} → ${lastBlock.time_label.split(' - ')[1]})`
         : '';
 
+      const wasHidden = batchActionBar.classList.contains('hidden');
       batchCount.textContent = selectedIndices.size;
       batchRangeLabel.textContent = timeRangeStr;
       batchActionBar.classList.remove('hidden');
+      if (wasHidden) {
+        batchActionBar.classList.remove('batch-bar-attention');
+        void batchActionBar.offsetWidth;
+        batchActionBar.classList.add('batch-bar-attention');
+        if (!isDraggingSelection && batchEntryInput) {
+          setTimeout(() => batchEntryInput.focus(), 30);
+        }
+      }
     } else {
       batchActionBar.classList.add('hidden');
       batchEntryInput.value = '';
@@ -1290,21 +1418,33 @@
       });
     }
 
-    // Position dropdown fixed relative to viewport
+    // Position dropdown fixed relative to viewport without ever overlapping activeInputEl
+    autocompleteDropdown.style.maxHeight = '';
+    autocompleteDropdown.style.visibility = 'hidden';
+    autocompleteDropdown.classList.remove('hidden');
+
     const rect = activeInputEl.getBoundingClientRect();
-    const dropdownHeight = 220;
     const pad = 6;
-    let top = 0;
-    if (rect.bottom + dropdownHeight > window.innerHeight) {
-      top = Math.max(10, rect.top - dropdownHeight - pad);
-    } else {
+    const spaceBelow = window.innerHeight - rect.bottom - pad - 8;
+    const spaceAbove = rect.top - pad - 8;
+    const naturalHeight = autocompleteDropdown.scrollHeight || 220;
+
+    let top = rect.bottom + pad;
+    if (spaceBelow >= Math.min(naturalHeight, 180) || spaceBelow >= spaceAbove) {
       top = rect.bottom + pad;
+      autocompleteDropdown.style.maxHeight = `${Math.max(120, Math.floor(spaceBelow))}px`;
+    } else {
+      const cappedH = Math.max(120, Math.floor(spaceAbove));
+      autocompleteDropdown.style.maxHeight = `${cappedH}px`;
+      const usedH = Math.min(naturalHeight, cappedH);
+      top = Math.max(8, rect.top - usedH - pad);
     }
-    const left = Math.max(10, Math.min(rect.left, window.innerWidth - 300));
+
+    const left = Math.max(10, Math.min(rect.left, window.innerWidth - 320));
     autocompleteDropdown.style.left = `${Math.round(left)}px`;
     autocompleteDropdown.style.top = `${Math.round(top)}px`;
     autocompleteDropdown.style.minWidth = `${Math.max(260, Math.min(rect.width, 420))}px`;
-    autocompleteDropdown.classList.remove('hidden');
+    autocompleteDropdown.style.visibility = 'visible';
 
     selectedAcIndex = -1;
     highlightAcItem(selectedAcIndex);
@@ -1391,8 +1531,21 @@
     selectedAcIndex = -1;
   }
 
-  // --- Workspace Tabs & Panes Routing ---
+  // --- Workspace Tabs & 3-Zone Split-Dock Routing ---
   function initWorkspaceTabs() {
+    if (window.MnemosyneDock) {
+      window.MnemosyneDock.init({
+        onPaneActivated: (paneId) => {
+          activePaneId = paneId;
+          const heatmapHeaderWrap = document.getElementById('heatmap-theme-header-wrap');
+          if (heatmapHeaderWrap) {
+            const visibleIds = window.MnemosyneDock.getActivePaneIds();
+            heatmapHeaderWrap.classList.toggle('hidden', !visibleIds.includes('pane-heatmap'));
+          }
+          refreshSpecificPane(paneId);
+        }
+      });
+    }
     wsTabs.forEach(tab => {
       tab.addEventListener('click', () => {
         const paneId = tab.dataset.pane;
@@ -1403,37 +1556,43 @@
 
   function switchWorkspacePane(paneId) {
     activePaneId = paneId;
-    wsTabs.forEach(t => t.classList.toggle('active', t.dataset.pane === paneId));
-    wsPanes.forEach(p => p.classList.toggle('active', p.id === paneId));
-
-    // Heatmap theme picker is ONLY visible when on the Heatmap tab
-    const heatmapHeaderWrap = document.getElementById('heatmap-theme-header-wrap');
-    if (heatmapHeaderWrap) {
-      if (paneId === 'pane-heatmap') {
-        heatmapHeaderWrap.classList.remove('hidden');
-      } else {
-        heatmapHeaderWrap.classList.add('hidden');
-      }
+    if (window.MnemosyneDock) {
+      window.MnemosyneDock.activatePane(paneId);
+    } else {
+      wsTabs.forEach(t => t.classList.toggle('active', t.dataset.pane === paneId));
+      wsPanes.forEach(p => p.classList.toggle('active', p.id === paneId));
+      refreshSpecificPane(paneId);
     }
+  }
 
-    refreshActivePane();
+  function refreshSpecificPane(paneId) {
+    if (paneId === 'pane-weekly') {
+      loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
+    } else if (paneId === 'pane-heatmap') {
+      updateHeatmapImage();
+    } else if (paneId === 'pane-lastweek') {
+      loadLastWeekComparison(currentDate);
+    } else if (paneId === 'pane-stats') {
+      loadStatsBreakdown(currentDate, activeStatRange);
+    } else if (paneId === 'pane-month') {
+      if (typeof loadMonthView === 'function') loadMonthView(monthViewYear, monthViewMonth);
+    } else if (paneId === 'pane-yaag') {
+      if (typeof loadYaagView === 'function') loadYaagView(yaagViewYear);
+    } else if (paneId === 'pane-sleep-lab') {
+      if (typeof loadSleepLab === 'function') loadSleepLab(sleepLabDays);
+    } else if (paneId === 'pane-timetable') {
+      if (window.MnemosyneTimetable) window.MnemosyneTimetable.loadWorkspace();
+    } else if (paneId === 'pane-academics') {
+      loadCoursePacing(currentDate);
+    }
   }
 
   function refreshActivePane() {
-    if (activePaneId === 'pane-weekly') {
-      loadWeeklySpreadsheet(weeklyTargetDate || currentDate);
-    } else if (activePaneId === 'pane-heatmap') {
-      updateHeatmapImage();
-    } else if (activePaneId === 'pane-lastweek') {
-      loadLastWeekComparison(currentDate);
-    } else if (activePaneId === 'pane-stats') {
-      loadStatsBreakdown(currentDate, activeStatRange);
-    } else if (activePaneId === 'pane-month') {
-      if (typeof loadMonthView === 'function') loadMonthView(monthViewYear, monthViewMonth);
-    } else if (activePaneId === 'pane-yaag') {
-      if (typeof loadYaagView === 'function') loadYaagView(yaagViewYear);
-    } else if (activePaneId === 'pane-sleep-lab') {
-      if (typeof loadSleepLab === 'function') loadSleepLab(sleepLabDays);
+    if (window.MnemosyneDock) {
+      const visibleIds = window.MnemosyneDock.getActivePaneIds();
+      visibleIds.forEach(refreshSpecificPane);
+    } else {
+      refreshSpecificPane(activePaneId);
     }
   }
 
@@ -1488,32 +1647,15 @@
 
     weeklyRangeLabel.textContent = weeklyData.range_label || `Range: ${weeklyData.week_start} → ${weeklyData.week_end}`;
 
-    // Update dynamic Today+6 button with exact weekday range (e.g. Tue–Mon)
-    const btnForward7 = document.getElementById('btn-view-forward7');
-    if (btnForward7) {
-      if (weeklyData.days && weeklyData.days.length >= 7 && (gridHorizonView === 'calendar' || gridHorizonView === 'forward7')) {
-        const startW = weeklyData.days[0].weekday_short;
-        const endW = weeklyData.days[6].weekday_short;
-        btnForward7.textContent = `${startW}–${endW}`;
-        btnForward7.title = `Forward 7 days starting from selected date (${weeklyData.days[0].date} → ${weeklyData.days[6].date})`;
-      } else {
-        const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
-        const refD = new Date(y, m - 1, d);
-        const endD = new Date(y, m - 1, d + 6);
-        const sW = refD.toLocaleDateString('en-US', { weekday: 'short' });
-        const eW = endD.toLocaleDateString('en-US', { weekday: 'short' });
-        btnForward7.textContent = `${sW}–${eW}`;
-      }
-    }
-
     // 1. Build Header Row
     weeklyTableHeaderRow.innerHTML = '<th class="time-col-header">Time Block</th>';
     const dayCount = (weeklyData.days && weeklyData.days.length) ? weeklyData.days.length : 7;
-    const colWidthStyle = `calc((100% - 85px) / ${dayCount})`;
+    const colWidthStyle = dayCount > 7 ? '130px' : `calc((100% - 85px) / ${dayCount})`;
     weeklyData.days.forEach(day => {
       const th = document.createElement('th');
       th.className = 'weekly-day-header';
       th.style.width = colWidthStyle;
+      th.style.minWidth = dayCount > 7 ? '130px' : '';
       th.style.maxWidth = colWidthStyle;
       if (day.is_target) th.classList.add('target-day');
 
@@ -1643,6 +1785,9 @@
         content.appendChild(dot);
         content.appendChild(input);
         cell.appendChild(content);
+        if (isFilled && cat && cat.color) {
+          cell.style.setProperty('--cell-cat-color', cat.color);
+        }
 
         // Tooltip on weekly cell hover
         cell.addEventListener('mouseenter', (e) => {
@@ -1685,6 +1830,37 @@
       });
 
       weeklyTableBody.appendChild(tr);
+    }
+
+    if (dayCount > 7) {
+      const wrapper = document.getElementById('weekly-spreadsheet-wrapper');
+      if (wrapper) {
+        requestAnimationFrame(() => {
+          wrapper.scrollLeft = wrapper.scrollWidth;
+        });
+      }
+    }
+    syncWeeklyCompactMode();
+  }
+
+  let weeklyResizeObserver = null;
+  function syncWeeklyCompactMode() {
+    const pane = document.getElementById('pane-weekly');
+    const tbl = document.getElementById('weekly-table');
+    if (!pane || !tbl) return;
+
+    const update = () => {
+      const w = pane.clientWidth;
+      if (w <= 0) return;
+      const dayCols = tbl.querySelectorAll('thead th.weekly-day-header').length || 7;
+      const avgColW = (w - 85) / Math.min(dayCols, 7);
+      tbl.classList.toggle('is-compact-color-only', avgColW < 88);
+      pane.classList.toggle('is-narrow-subbar', w < 640);
+    };
+    update();
+    if (!weeklyResizeObserver && typeof ResizeObserver !== 'undefined') {
+      weeklyResizeObserver = new ResizeObserver(update);
+      weeklyResizeObserver.observe(pane);
     }
   }
 
@@ -1827,70 +2003,87 @@
   let currentHeatmapMatrix = null;
   let heatmapMatrixAbort = null;
 
-  async function loadHeatmapMatrix() {
+  async function updateHeatmapImage() {
+    const canvas = document.getElementById('heatmap-grid-canvas');
+    if (!canvas) return;
+    showPaneLoader('pane-heatmap', 'Rendering Heatmap...', `Aggregating ${heatmapRange} longitudinal matrix`);
     try {
       if (heatmapMatrixAbort) heatmapMatrixAbort.abort();
       heatmapMatrixAbort = new AbortController();
-      let url = `/api/heatmap/matrix?range=${heatmapRange}&date=${currentDate}`;
+      const url = `/api/heatmap/matrix?range=${encodeURIComponent(heatmapRange)}&date=${encodeURIComponent(currentDate)}&theme=${encodeURIComponent(currentHeatmapTheme)}`;
       const res = await fetch(url, { signal: heatmapMatrixAbort.signal });
-      if (res.ok) {
-        currentHeatmapMatrix = await res.json();
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      currentHeatmapMatrix = await res.json();
+      renderHeatmapGrid(currentHeatmapMatrix);
     } catch (err) {
       if (err.name !== 'AbortError') {
         console.warn('Failed to load heatmap matrix:', err);
       }
+    } finally {
+      hidePaneLoader('pane-heatmap');
     }
   }
 
-  function updateHeatmapImage() {
-    showPaneLoader('pane-heatmap', 'Rendering Seaborn Heatmap...', `Aggregating ${heatmapRange} longitudinal matrix`);
-    let url = `/api/heatmap?range=${heatmapRange}&date=${currentDate}&theme=${encodeURIComponent(currentHeatmapTheme)}&t=${Date.now()}`;
-    if (heatmapCategoryFilter !== null) {
-      url += `&category=${heatmapCategoryFilter}`;
+  function renderHeatmapGrid(data) {
+    const canvas = document.getElementById('heatmap-grid-canvas');
+    if (!canvas) return;
+    const dates = data.dates || [];
+    if (dates.length === 0) {
+      canvas.innerHTML = '<div class="loading-placeholder">Log your first blocks to generate your heatmap.</div>';
+      return;
     }
-    heatmapImage.onload = () => hidePaneLoader('pane-heatmap');
-    heatmapImage.onerror = () => hidePaneLoader('pane-heatmap');
-    heatmapImage.src = url;
-    loadHeatmapMatrix();
+
+    const palette = data.palette || data.category_info || {};
+    const grid = data.grid || {};
+    const numRows = dates.length;
+    const densityClass = numRows <= 14 ? 'hm-dense-tall' : (numRows <= 35 ? 'hm-dense-med' : 'hm-dense-compact');
+
+    // Time axis header (00:00 .. 22:00 every 4 blocks)
+    let headerHtml = '<div class="hm-row hm-axis-row"><div class="hm-date-lbl"></div><div class="hm-cells-track hm-axis-track">';
+    for (let b = 0; b < 48; b++) {
+      const label = b % 8 === 0 ? `${String(Math.floor(b / 2)).padStart(2, '0')}:00` : '';
+      headerHtml += `<div class="hm-axis-tick">${label}</div>`;
+    }
+    headerHtml += '</div></div>';
+
+    let rowsHtml = '';
+    dates.forEach((dObj, rIdx) => {
+      const dStr = dObj.date;
+      const lbl = dObj.formatted_label || dStr;
+      const dayGrid = grid[dStr] || {};
+      let cellsHtml = '';
+      for (let b = 0; b < 48; b++) {
+        const cell = dayGrid[b];
+        const code = cell ? cell.code : -2;
+        const pInfo = palette[String(code)] || { color: 'transparent' };
+        const bg = code === -2 ? 'rgba(255,255,255,0.03)' : pInfo.color;
+        const dimmed = (heatmapCategoryFilter !== null && code !== heatmapCategoryFilter) ? ' hm-cell-dim' : '';
+        cellsHtml += `<div class="hm-cell${dimmed}" data-r="${rIdx}" data-c="${b}" style="background:${bg};"></div>`;
+      }
+      rowsHtml += `<div class="hm-row" data-date="${dStr}"><div class="hm-date-lbl" title="${dStr}">${escapeHtml(lbl)}</div><div class="hm-cells-track">${cellsHtml}</div></div>`;
+    });
+
+    canvas.className = `heatmap-grid-canvas ${densityClass}`;
+    canvas.innerHTML = headerHtml + rowsHtml;
   }
 
   function initHeatmapHover() {
-    if (!heatmapImage) return;
+    const canvas = document.getElementById('heatmap-grid-canvas');
+    if (!canvas) return;
 
-    heatmapImage.addEventListener('mousemove', (e) => {
-      if (!currentHeatmapMatrix || !currentHeatmapMatrix.dates || currentHeatmapMatrix.dates.length === 0) {
+    canvas.addEventListener('mousemove', (e) => {
+      const cellEl = e.target.closest('.hm-cell');
+      if (!cellEl || !currentHeatmapMatrix || !currentHeatmapMatrix.dates) {
         hideAppTooltip();
         return;
       }
-      const rect = heatmapImage.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-
-      const mouseXFrac = (e.clientX - rect.left) / rect.width;
-      const mouseYFrac = (e.clientY - rect.top) / rect.height;
-
-      const bbox = currentHeatmapMatrix.bbox || { left: 0.08, right: 0.98, top: 0.05, bottom: 0.95 };
-
-      if (mouseXFrac < bbox.left || mouseXFrac > bbox.right || mouseYFrac < bbox.top || mouseYFrac > bbox.bottom) {
-        hideAppTooltip();
-        return;
-      }
-
-      const colFrac = (mouseXFrac - bbox.left) / (bbox.right - bbox.left);
-      const rowFrac = (mouseYFrac - bbox.top) / (bbox.bottom - bbox.top);
-
-      const colIdx = Math.floor(colFrac * 48);
-      const numDates = currentHeatmapMatrix.dates.length;
-      const rowIdx = Math.floor(rowFrac * numDates);
-
-      if (colIdx < 0 || colIdx >= 48 || rowIdx < 0 || rowIdx >= numDates) {
-        hideAppTooltip();
-        return;
-      }
-
+      const rowIdx = parseInt(cellEl.dataset.r, 10);
+      const colIdx = parseInt(cellEl.dataset.c, 10);
       const dateObj = currentHeatmapMatrix.dates[rowIdx];
       const dateStr = dateObj ? dateObj.date : null;
-      const cellData = (dateStr && currentHeatmapMatrix.grid && currentHeatmapMatrix.grid[dateStr])
+      if (!dateStr) return;
+
+      const cellData = (currentHeatmapMatrix.grid && currentHeatmapMatrix.grid[dateStr])
         ? currentHeatmapMatrix.grid[dateStr][colIdx]
         : null;
 
@@ -1929,7 +2122,26 @@
       showAppTooltip(e.clientX, e.clientY, html);
     });
 
-    heatmapImage.addEventListener('mouseleave', hideAppTooltip);
+    canvas.addEventListener('mouseleave', hideAppTooltip);
+    canvas.addEventListener('click', (e) => {
+      const rowEl = e.target.closest('.hm-row[data-date]');
+      if (rowEl && rowEl.dataset.date) {
+        loadBlocksForDate(rowEl.dataset.date);
+        showToast(`Jumped to ${rowEl.dataset.date}`);
+      }
+    });
+
+    const btnDlPng = document.getElementById('btn-download-heatmap-png');
+    if (btnDlPng) {
+      btnDlPng.addEventListener('click', () => {
+        let url = `/api/heatmap?range=${encodeURIComponent(heatmapRange)}&date=${encodeURIComponent(currentDate)}&theme=${encodeURIComponent(currentHeatmapTheme)}&t=${Date.now()}`;
+        if (heatmapCategoryFilter !== null) url += `&category=${heatmapCategoryFilter}`;
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `mnemosyne_heatmap_${heatmapRange}_${currentDate}.png`;
+        a.click();
+      });
+    }
   }
 
   function scheduleHeatmapRefresh() {
@@ -1988,13 +2200,13 @@
 
       row.innerHTML = `
         <span class="lw-time">${todayBlock.time_label}</span>
-        <div class="lw-entry-box">
-          <span class="cat-dot" style="background-color: ${catToday.color}"></span>
-          <span class="lw-text">${escapeHtml(todayBlock.entry || '—')}</span>
-        </div>
         <div class="lw-entry-box lw-past-box">
           <span class="cat-dot" style="background-color: ${catPast.color}"></span>
           <span class="lw-text">${escapeHtml(pastBlock.entry || '—')}</span>
+        </div>
+        <div class="lw-entry-box">
+          <span class="cat-dot" style="background-color: ${catToday.color}"></span>
+          <span class="lw-text">${escapeHtml(todayBlock.entry || '—')}</span>
         </div>
         <button class="lw-copy-btn" title="Copy last week's activity into today">⎘ Copy</button>
       `;
@@ -2089,21 +2301,47 @@
   }
 
   // ==========================================================================
-  // Pane 4: Time Breakdown Dashboard
+  // Pane 4: Time Breakdown Dashboard (Garmin-style Range Scoping)
   // ==========================================================================
+  let statsAnchorDate = null;
+  let statsCustomStart = null;
+  let statsCustomEnd = null;
+
+  function computeStatsWindow(dateStr, range) {
+    const anchor = statsAnchorDate || dateStr || currentDate;
+    const endDt = new Date(`${anchor}T00:00:00`);
+    const fmt = (d) => getLocalDateString(d);
+
+    if (range === 'custom' && statsCustomStart && statsCustomEnd) {
+      const s = statsCustomStart <= statsCustomEnd ? statsCustomStart : statsCustomEnd;
+      const e = statsCustomStart <= statsCustomEnd ? statsCustomEnd : statsCustomStart;
+      const diffDays = Math.max(1, Math.round((new Date(`${e}T00:00:00`) - new Date(`${s}T00:00:00`)) / 86400000) + 1);
+      return { startDate: s, endDate: e, days: diffDays, anchor };
+    }
+    const spanMap = { day: 1, week: 7, '4w': 28, '12w': 84, month: 30 };
+    const span = spanMap[range] || 7;
+    const startDt = new Date(endDt);
+    startDt.setDate(startDt.getDate() - (span - 1));
+    return { startDate: fmt(startDt), endDate: fmt(endDt), days: span, anchor };
+  }
+
   async function loadStatsBreakdown(dateStr, range) {
-    activeStatRange = range;
-    showPaneLoader('pane-stats', 'Crunching Longitudinal Breakdown...', 'Computing focus ratios, pacing & chronobiology');
+    activeStatRange = range || activeStatRange || 'week';
+    if (!statsAnchorDate) statsAnchorDate = dateStr || currentDate;
+    const win = computeStatsWindow(dateStr, activeStatRange);
+
+    const isSingleDay = activeStatRange === 'day';
+    const weeklyRhythmSec = document.getElementById('weekly-rhythm-section');
+    if (weeklyRhythmSec) weeklyRhythmSec.classList.toggle('hidden', isSingleDay);
+
+    showPaneLoader('pane-stats', 'Crunching Breakdown...', `${win.startDate} → ${win.endDate}`);
     try {
-      const res = await fetch(`/api/stats?date=${encodeURIComponent(dateStr)}&range=${range}`);
+      const qs = `date=${encodeURIComponent(win.endDate)}&range=${encodeURIComponent(activeStatRange)}&start_date=${encodeURIComponent(win.startDate)}&end_date=${encodeURIComponent(win.endDate)}`;
+      const res = await fetch(`/api/stats?${qs}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       renderStatsBreakdown(data);
-      await Promise.all([
-        loadCoursePacing(dateStr),
-        loadChronobiology(dateStr),
-        loadExtendedStats(dateStr)
-      ]);
+      await loadExtendedStats(win.endDate, win.startDate, win.endDate, win.days);
       initAnalyticsTooltips();
     } catch (err) {
       console.error('Failed to load stats breakdown:', err);
@@ -2123,8 +2361,11 @@
 
     // Render Category Bars
     categoryBarsList.innerHTML = '';
-    (data.category_breakdown || []).forEach(cat => {
-      if (cat.hours === 0) return;
+    const nonZeroCats = (data.category_breakdown || []).filter(cat => cat.hours > 0);
+    if (nonZeroCats.length === 0) {
+      categoryBarsList.innerHTML = '<div class="loading-placeholder" style="padding: 16px 0;">Log a few blocks to unlock category breakdowns and circadian trends.</div>';
+    }
+    nonZeroCats.forEach(cat => {
       const row = document.createElement('div');
       row.className = 'category-bar-row';
       row.innerHTML = `
@@ -2405,9 +2646,7 @@
       }
     });
 
-    // Quick fill from last week button on Timeline header
-    btnQuickFillLastWeek.addEventListener('click', copyEntireDayFromLastWeek);
-    btnCopyEntireDay.addEventListener('click', copyEntireDayFromLastWeek);
+    if (btnCopyEntireDay) btnCopyEntireDay.addEventListener('click', copyEntireDayFromLastWeek);
 
     // Weekly Grid View Selector Buttons
     const gridViewBtns = document.querySelectorAll('.grid-view-btn');
@@ -2422,15 +2661,16 @@
     });
 
     // Weekly Grid Nav
+    const getGridStep = () => (gridHorizonView === '4w' ? 28 : (gridHorizonView === '12w' ? 84 : 7));
     btnPrevWeek.addEventListener('click', () => {
-      const step = gridHorizonView === 'days3' ? 3 : 7;
+      const step = getGridStep();
       const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
       const prev = new Date(y, m - 1, d - step);
       loadWeeklySpreadsheet(getLocalDateString(prev));
     });
 
     btnNextWeek.addEventListener('click', () => {
-      const step = gridHorizonView === 'days3' ? 3 : 7;
+      const step = getGridStep();
       const [y, m, d] = (weeklyTargetDate || currentDate).split('-').map(Number);
       const next = new Date(y, m - 1, d + step);
       loadWeeklySpreadsheet(getLocalDateString(next));
@@ -2462,14 +2702,68 @@
       updateHeatmapImage();
     });
 
-    // Stats Range Buttons
+    // Stats Range Buttons (Garmin-style)
+    const customDatesWrap = document.getElementById('stats-custom-dates');
+    const statsStartInp = document.getElementById('stats-start-date');
+    const statsEndInp = document.getElementById('stats-end-date');
+    const btnStatsApplyCustom = document.getElementById('btn-stats-apply-custom');
+    const btnStatsPrev = document.getElementById('btn-stats-prev');
+    const btnStatsNext = document.getElementById('btn-stats-next');
+
     statRangeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
         statRangeBtns.forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        loadStatsBreakdown(currentDate, btn.dataset.statRange);
+        const r = btn.dataset.statRange;
+        if (r === 'custom') {
+          if (customDatesWrap) customDatesWrap.classList.remove('hidden');
+          const win = computeStatsWindow(currentDate, activeStatRange === 'custom' ? 'week' : activeStatRange);
+          if (statsStartInp && !statsStartInp.value) statsStartInp.value = win.startDate;
+          if (statsEndInp && !statsEndInp.value) statsEndInp.value = win.endDate;
+          statsCustomStart = statsStartInp ? statsStartInp.value : win.startDate;
+          statsCustomEnd = statsEndInp ? statsEndInp.value : win.endDate;
+          loadStatsBreakdown(currentDate, 'custom');
+        } else {
+          if (customDatesWrap) customDatesWrap.classList.add('hidden');
+          statsAnchorDate = currentDate;
+          loadStatsBreakdown(currentDate, r);
+        }
       });
     });
+
+    if (btnStatsApplyCustom) {
+      btnStatsApplyCustom.addEventListener('click', () => {
+        if (statsStartInp && statsEndInp && statsStartInp.value && statsEndInp.value) {
+          statsCustomStart = statsStartInp.value;
+          statsCustomEnd = statsEndInp.value;
+          loadStatsBreakdown(currentDate, 'custom');
+        }
+      });
+    }
+
+    const stepStatsPeriod = (dir) => {
+      const spanMap = { day: 1, week: 7, '4w': 28, '12w': 84, month: 30 };
+      if (activeStatRange === 'custom' && statsCustomStart && statsCustomEnd) {
+        const diff = Math.max(1, Math.round((new Date(`${statsCustomEnd}T00:00:00`) - new Date(`${statsCustomStart}T00:00:00`)) / 86400000) + 1);
+        const s = new Date(`${statsCustomStart}T00:00:00`);
+        const e = new Date(`${statsCustomEnd}T00:00:00`);
+        s.setDate(s.getDate() + dir * diff);
+        e.setDate(e.getDate() + dir * diff);
+        statsCustomStart = getLocalDateString(s);
+        statsCustomEnd = getLocalDateString(e);
+        if (statsStartInp) statsStartInp.value = statsCustomStart;
+        if (statsEndInp) statsEndInp.value = statsCustomEnd;
+        loadStatsBreakdown(currentDate, 'custom');
+        return;
+      }
+      const step = spanMap[activeStatRange] || 7;
+      const base = new Date(`${statsAnchorDate || currentDate}T00:00:00`);
+      base.setDate(base.getDate() + dir * step);
+      statsAnchorDate = getLocalDateString(base);
+      loadStatsBreakdown(statsAnchorDate, activeStatRange);
+    };
+    if (btnStatsPrev) btnStatsPrev.addEventListener('click', () => stepStatsPeriod(-1));
+    if (btnStatsNext) btnStatsNext.addEventListener('click', () => stepStatsPeriod(1));
 
     // Git Status Pill Retry Click
     gitStatusPill.addEventListener('click', async () => {
@@ -3017,14 +3311,13 @@
         matchingTags.forEach(tagItem => {
           const chip = document.createElement('div');
           chip.className = 'folder-tag-chip';
-          const customBadge = tagItem.is_custom ? '<span class="custom-tag-badge">custom</span>' : '';
+          const hoursTxt = (tagItem.count * 0.5).toFixed(1);
           chip.innerHTML = `
             <span class="folder-tag-name">#${escapeHtml(tagItem.tag)}</span>
-            ${customBadge}
-            <span class="folder-tag-count">${tagItem.count}x</span>
-            <span class="tag-edit-icon" title="Edit or shift category for #${tagItem.tag}">✏️</span>
+            <span class="folder-tag-count" title="${tagItem.count} blocks (${hoursTxt}h)">${hoursTxt}h</span>
+            <span class="tag-edit-icon" title="Edit or move #${escapeHtml(tagItem.tag)}">✎</span>
           `;
-          chip.title = `Click to copy #${tagItem.tag} | ✏️ Click pencil to edit category`;
+          chip.title = `Click to copy #${tagItem.tag} (${hoursTxt}h) · Click ✎ to edit category`;
 
           chip.addEventListener('click', (e) => {
             if (e.target && e.target.classList.contains('tag-edit-icon')) {
@@ -3747,193 +4040,6 @@
   }
 
   // ==========================================================================
-  // Feature 2: University Timetable Templates Controller
-  // ==========================================================================
-  async function loadTimetableTemplates() {
-    try {
-      const res = await fetch('/api/timetable/template');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      currentTimetableTemplate = data.template || {};
-      renderTimetableSlotsForDay(activeTimetableDay);
-    } catch (e) {
-      console.error('Failed to load timetable templates:', e);
-    }
-  }
-
-  function renderTimetableSlotsForDay(dayName) {
-    activeTimetableDay = dayName;
-    if (ttActiveDayHeading) {
-      ttActiveDayHeading.textContent = `${dayName} Scheduled Classes`;
-    }
-    document.querySelectorAll('.tt-day-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.day === dayName);
-    });
-
-    if (!timetableSlotsList) return;
-    timetableSlotsList.innerHTML = '';
-    const slots = currentTimetableTemplate[dayName] || [];
-
-    if (slots.length === 0) {
-      timetableSlotsList.innerHTML = '<div style="color: var(--text-muted); font-size: 11px; padding: 12px; font-style: italic;">No classes scheduled for this day. Click "+ Add Class Slot" to add one.</div>';
-      return;
-    }
-
-    slots.forEach((slot, idx) => {
-      const row = document.createElement('div');
-      row.className = 'tt-slot-item';
-
-      const startSelect = document.createElement('select');
-      startSelect.className = 'tt-slot-select';
-      for (let i = 0; i < 48; i++) {
-        const opt = document.createElement('option');
-        opt.value = i;
-        opt.textContent = STANDARD_TIME_LABELS[i].split(' - ')[0];
-        if (i === slot.start_block) opt.selected = true;
-        startSelect.appendChild(opt);
-      }
-      startSelect.addEventListener('change', () => {
-        slot.start_block = parseInt(startSelect.value, 10);
-        if (slot.end_block < slot.start_block) slot.end_block = slot.start_block;
-        renderTimetableSlotsForDay(dayName);
-      });
-
-      const endSelect = document.createElement('select');
-      endSelect.className = 'tt-slot-select';
-      for (let i = 0; i < 48; i++) {
-        const opt = document.createElement('option');
-        opt.value = i;
-        opt.textContent = STANDARD_TIME_LABELS[i].split(' - ')[1];
-        if (i === slot.end_block) opt.selected = true;
-        endSelect.appendChild(opt);
-      }
-      endSelect.addEventListener('change', () => {
-        slot.end_block = parseInt(endSelect.value, 10);
-        if (slot.end_block < slot.start_block) slot.start_block = slot.end_block;
-      });
-
-      const entryInput = document.createElement('input');
-      entryInput.type = 'text';
-      entryInput.className = 'tt-slot-entry';
-      entryInput.value = slot.entry || '';
-      entryInput.placeholder = 'e.g. CSD1001 Programming #csd1001 #study';
-      entryInput.addEventListener('input', () => {
-        slot.entry = entryInput.value;
-      });
-
-      const deleteBtn = document.createElement('button');
-      deleteBtn.type = 'button';
-      deleteBtn.className = 'tt-slot-delete';
-      deleteBtn.innerHTML = '🗑️';
-      deleteBtn.title = 'Remove this class slot';
-      deleteBtn.addEventListener('click', () => {
-        currentTimetableTemplate[dayName].splice(idx, 1);
-        renderTimetableSlotsForDay(dayName);
-      });
-
-      row.appendChild(startSelect);
-      const toSpan = document.createElement('span');
-      toSpan.textContent = '→';
-      toSpan.style.color = 'var(--text-muted)';
-      toSpan.style.fontSize = '11px';
-      row.appendChild(toSpan);
-      row.appendChild(endSelect);
-      row.appendChild(entryInput);
-      row.appendChild(deleteBtn);
-
-      timetableSlotsList.appendChild(row);
-    });
-  }
-
-  function initTimetableTemplates() {
-    const btnOpenTimetableWeekly = document.getElementById('btn-open-timetable-weekly');
-    const btnOpenTimetableTimeline = document.getElementById('btn-open-timetable-timeline');
-
-    function openTimetableModal() {
-      if (timetableModal) timetableModal.classList.remove('hidden');
-      loadTimetableTemplates();
-    }
-
-    if (btnOpenTimetable) btnOpenTimetable.addEventListener('click', openTimetableModal);
-    if (btnOpenTimetableWeekly) btnOpenTimetableWeekly.addEventListener('click', openTimetableModal);
-    if (btnOpenTimetableTimeline) btnOpenTimetableTimeline.addEventListener('click', openTimetableModal);
-
-    if (btnCloseTimetable) {
-      btnCloseTimetable.addEventListener('click', () => {
-        if (timetableModal) timetableModal.classList.add('hidden');
-      });
-    }
-
-    if (btnCancelTimetable) {
-      btnCancelTimetable.addEventListener('click', () => {
-        if (timetableModal) timetableModal.classList.add('hidden');
-      });
-    }
-
-    if (timetableModal) {
-      timetableModal.addEventListener('click', (e) => {
-        if (e.target === timetableModal) timetableModal.classList.add('hidden');
-      });
-    }
-
-    document.querySelectorAll('.tt-day-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        renderTimetableSlotsForDay(btn.dataset.day);
-      });
-    });
-
-    // Quick Add Course buttons in Timetable Modal
-    document.querySelectorAll('.tt-quick-add').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const course = btn.dataset.code || 'Course';
-        const tag = btn.dataset.tag || 'study';
-        if (!currentTimetableTemplate[activeTimetableDay]) {
-          currentTimetableTemplate[activeTimetableDay] = [];
-        }
-        currentTimetableTemplate[activeTimetableDay].push({
-          start_block: 18,
-          end_block: 20,
-          entry: `${course} Lecture #${tag} #study`
-        });
-        renderTimetableSlotsForDay(activeTimetableDay);
-      });
-    });
-
-    if (btnAddTimetableSlot) {
-      btnAddTimetableSlot.addEventListener('click', () => {
-        if (!currentTimetableTemplate[activeTimetableDay]) {
-          currentTimetableTemplate[activeTimetableDay] = [];
-        }
-        currentTimetableTemplate[activeTimetableDay].push({
-          start_block: 18,
-          end_block: 20,
-          entry: 'CSD1001 Class #csd1001 #study'
-        });
-        renderTimetableSlotsForDay(activeTimetableDay);
-      });
-    }
-
-    if (btnSaveTimetable) {
-      btnSaveTimetable.addEventListener('click', async () => {
-        try {
-          const res = await fetch('/api/timetable/template', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ template: currentTimetableTemplate })
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          showToast('✔ University Timetable Template saved!');
-          if (timetableModal) timetableModal.classList.add('hidden');
-          await loadBlocksForDate(currentDate);
-        } catch (e) {
-          console.error('Failed to save timetable template:', e);
-          showToast('Failed to save timetable template');
-        }
-      });
-    }
-  }
-
-  // ==========================================================================
   // Feature 3: Course Targets & Pacing Allocator
   // ==========================================================================
   let currentCourseTargets = {};
@@ -3941,7 +4047,7 @@
   async function loadCoursePacing(dateStr) {
     if (!coursePacingList) return;
     try {
-      const res = await fetch(`/api/course-pacing?date=${encodeURIComponent(dateStr)}`);
+      const res = await fetch(`/api/plugins/academic_hub/pacing?date=${encodeURIComponent(dateStr)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       renderCoursePacing(data);
@@ -3990,22 +4096,87 @@
   }
 
   function initCourseTargetsAndPacing() {
+    const acadBatchBtn = document.getElementById('acad-batch-submit');
+    if (acadBatchBtn) {
+      acadBatchBtn.addEventListener('click', async () => {
+        const inp = document.getElementById('acad-batch-tags');
+        const sel = document.getElementById('acad-batch-category');
+        const raw = (inp ? inp.value : '').trim();
+        const catCode = sel ? parseInt(sel.value, 10) : 2;
+        const tags = raw.split(/[\s,]+/).map(t => t.replace(/^#/, '').trim()).filter(Boolean);
+        if (tags.length === 0) {
+          showToast('Enter at least one course tag (e.g. #cs101)');
+          return;
+        }
+        try {
+          const res = await fetch('/api/tags/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tags, category_code: catCode, reclassify_historical: true })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (inp) inp.value = '';
+          showToast(`Registered ${tags.length} course tag(s)`);
+          await loadQuickTags();
+          loadCoursePacing(currentDate);
+        } catch (err) {
+          showToast('Failed to register course tags');
+        }
+      });
+    }
+
+    function renderCourseTargetsModalRows() {
+      if (!courseTargetsForm) return;
+      courseTargetsForm.innerHTML = '';
+      const keys = Object.keys(currentCourseTargets);
+      if (keys.length === 0) {
+        courseTargetsForm.innerHTML = '<div style="color: var(--text-muted); font-size: 11.5px; padding: 10px 0;">No courses added yet. Add a course tag below.</div>';
+        return;
+      }
+      keys.forEach(tag => {
+        const row = document.createElement('div');
+        row.className = 'target-row';
+        row.innerHTML = `
+          <span class="target-tag-label">${escapeHtml(tag)}</span>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <input type="number" step="0.5" min="0" max="60" class="target-hours-input" data-tag="${escapeHtml(tag)}" value="${currentCourseTargets[tag]}" />
+            <span style="font-size: 11px; color: var(--text-muted);">hrs/wk</span>
+            <button type="button" class="target-remove-btn" data-tag="${escapeHtml(tag)}" title="Remove ${escapeHtml(tag)}">&times;</button>
+          </div>
+        `;
+        row.querySelector('.target-remove-btn').addEventListener('click', () => {
+          delete currentCourseTargets[tag];
+          renderCourseTargetsModalRows();
+        });
+        courseTargetsForm.appendChild(row);
+      });
+    }
+
+    const btnAddCourseTarget = document.getElementById('btn-add-course-target');
+    const newCourseTagInp = document.getElementById('new-course-tag');
+    const newCourseHoursInp = document.getElementById('new-course-hours');
+    if (btnAddCourseTarget && newCourseTagInp) {
+      const addCourseRow = () => {
+        let rawTag = newCourseTagInp.value.trim().toLowerCase();
+        if (!rawTag) return;
+        if (!rawTag.startsWith('#')) rawTag = `#${rawTag}`;
+        const hrs = parseFloat(newCourseHoursInp ? newCourseHoursInp.value : '5') || 5;
+        currentCourseTargets[rawTag] = hrs;
+        newCourseTagInp.value = '';
+        renderCourseTargetsModalRows();
+      };
+      btnAddCourseTarget.addEventListener('click', addCourseRow);
+      newCourseTagInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addCourseRow();
+        }
+      });
+    }
+
     if (btnEditCourseTargets) {
       btnEditCourseTargets.addEventListener('click', () => {
-        if (!courseTargetsForm) return;
-        courseTargetsForm.innerHTML = '';
-        Object.keys(currentCourseTargets).forEach(tag => {
-          const row = document.createElement('div');
-          row.className = 'target-row';
-          row.innerHTML = `
-            <span class="target-tag-label">${escapeHtml(tag)}</span>
-            <div style="display: flex; align-items: center; gap: 6px;">
-              <input type="number" step="0.5" min="0" max="60" class="target-hours-input" data-tag="${escapeHtml(tag)}" value="${currentCourseTargets[tag]}" />
-              <span style="font-size: 11px; color: var(--text-muted);">hrs/wk</span>
-            </div>
-          `;
-          courseTargetsForm.appendChild(row);
-        });
+        renderCourseTargetsModalRows();
         if (courseTargetsModal) courseTargetsModal.classList.remove('hidden');
       });
     }
@@ -4031,7 +4202,7 @@
         });
 
         try {
-          const res = await fetch('/api/course-targets', {
+          const res = await fetch('/api/plugins/academic_hub/targets', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ targets: updatedTargets })
@@ -4308,7 +4479,7 @@
   // ==========================================================================
   const statDeepRatio = document.getElementById('stat-deep-ratio');
   const statFocusDensity = document.getElementById('stat-focus-density');
-  const statSriScore = document.getElementById('stat-sri-score');
+  const statPeakHour = document.getElementById('stat-peak-hour');
   const rhythmPowerDay = document.getElementById('rhythm-power-day');
   const rhythmBarsGrid = document.getElementById('rhythm-bars-grid');
   const quadrantSummaryBadge = document.getElementById('quadrant-summary-badge');
@@ -4318,10 +4489,18 @@
   const statActiveStreak = document.getElementById('stat-active-streak');
   const statLifetimeHours = document.getElementById('stat-lifetime-hours');
 
-  async function loadExtendedStats(dateStr) {
+  async function loadExtendedStats(dateStr, startDate, endDate, days) {
     if (!statDeepRatio) return;
     try {
-      const res = await fetch(`/api/stats/extended?days=30&date=${encodeURIComponent(dateStr)}`);
+      const qs = new URLSearchParams({
+        days: String(days || 30),
+        date: dateStr || currentDate
+      });
+      if (startDate && endDate) {
+        qs.set('start_date', startDate);
+        qs.set('end_date', endDate);
+      }
+      const res = await fetch(`/api/stats/extended?${qs.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       renderExtendedStats(data);
@@ -4333,9 +4512,11 @@
   function renderExtendedStats(data) {
     if (statDeepRatio) statDeepRatio.textContent = `${data.deep_shallow_ratio.toFixed(2)}x`;
     if (statFocusDensity) statFocusDensity.textContent = `${data.focus_density_pct.toFixed(0)}%`;
-    if (statSriScore) {
-      statSriScore.textContent = `${data.sri_score.toFixed(0)}%`;
-      statSriScore.style.color = data.sri_score >= 80 ? 'var(--accent-green)' : (data.sri_score >= 65 ? 'var(--accent-blue)' : 'var(--accent-yellow)');
+    if (statPeakHour) {
+      statPeakHour.textContent = data.peak_productive_hour || '—';
+      statPeakHour.title = data.peak_productive_hour_hours
+        ? `${data.peak_productive_hour_hours}h of deep work logged in this hour`
+        : '';
     }
 
     if (rhythmPowerDay) {
@@ -4363,11 +4544,11 @@
         col.addEventListener('mouseenter', (e) => {
           const html = `
             <div class="tooltip-meta-row">
-              <span>📅 ${escapeHtml(d.day_full)} Historical Focus</span>
+              <span>📅 ${escapeHtml(d.day_full)} Focus</span>
               <span>${d.avg_focus_hours.toFixed(2)}h / day</span>
             </div>
             <div style="font-size: 11px; margin-top: 3px; color: var(--text-secondary);">
-              <div>Sample Size: <strong>${d.sample_days} weeks</strong> analyzed</div>
+              <div>Sample Size: <strong>${d.sample_days} day(s)</strong> in range</div>
               <div>Relative to Peak: <strong>${d.pct_of_peak.toFixed(0)}%</strong></div>
             </div>
           `;
@@ -4630,10 +4811,12 @@
     if (btnSaveSettings) {
       btnSaveSettings.addEventListener('click', async () => {
         try {
+          const heatmapDateFmtEl = document.getElementById('settings-heatmap-date-format');
           const payload = {
             obsidian_vault_dir: settingsObsidianPath ? settingsObsidianPath.value.trim() : '',
             obsidian_sync_enabled: settingsObsidianEnabled ? settingsObsidianEnabled.checked : false,
-            git_sync_enabled: settingsGitEnabled ? settingsGitEnabled.checked : false
+            git_sync_enabled: settingsGitEnabled ? settingsGitEnabled.checked : false,
+            heatmap_date_format: heatmapDateFmtEl ? heatmapDateFmtEl.value : 'iso_day'
           };
           const res = await fetch('/api/settings', {
             method: 'POST',
@@ -4644,6 +4827,9 @@
           showToast('Settings saved successfully!');
           if (settingsModal) settingsModal.classList.add('hidden');
           pollGitStatus();
+          if (window.MnemosyneDock && window.MnemosyneDock.getActivePaneIds().includes('pane-heatmap')) {
+            updateHeatmapImage();
+          }
         } catch (e) {
           showToast('Failed to save settings: ' + e.message);
         }
@@ -4675,6 +4861,10 @@
 
       if (settingsObsidianPath) settingsObsidianPath.value = data.obsidian_vault_dir || '';
       if (settingsObsidianEnabled) settingsObsidianEnabled.checked = !!data.obsidian_sync_enabled;
+      const heatmapDateFmtEl = document.getElementById('settings-heatmap-date-format');
+      if (heatmapDateFmtEl && data.heatmap_date_format) {
+        heatmapDateFmtEl.value = data.heatmap_date_format;
+      }
       if (settingsGitEnabled) {
         settingsGitEnabled.checked = !!data.git_sync_enabled;
         settingsGitEnabled.dispatchEvent(new Event('change'));
@@ -4862,6 +5052,85 @@
     pluginConfigModal.classList.remove('hidden');
   }
 
+  function renderInstalledPluginsRows(plugins, filterText = '') {
+    const container = document.getElementById('settings-plugins-list');
+    if (!container) return;
+    const q = filterText.trim().toLowerCase();
+    const visible = q
+      ? plugins.filter(p =>
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.description || '').toLowerCase().includes(q) ||
+          (p.id || '').toLowerCase().includes(q)
+        )
+      : plugins;
+
+    if (visible.length === 0) {
+      container.innerHTML = '<p class="empty-state-text" style="color:var(--text-muted); font-size:12px; padding:12px 0;">No matching plugins found.</p>';
+      return;
+    }
+
+    container.innerHTML = visible.map(p => {
+      const hasSchema = Array.isArray(p.settings_schema) && p.settings_schema.length > 0;
+      const authorTxt = p.author ? `By ${escapeHtml(p.author)}` : '';
+      return `
+        <div class="plugin-row-obsidian" data-plugin-id="${p.id}">
+          <div class="plugin-info">
+            <div class="plugin-title-line">
+              <span class="plugin-title">${escapeHtml(p.name)}</span>
+              <span class="plugin-version">v${escapeHtml(p.version)}</span>
+              ${authorTxt ? `<span class="plugin-author">${authorTxt}</span>` : ''}
+            </div>
+            <p class="plugin-desc">${escapeHtml(p.description || '')}</p>
+          </div>
+          <div class="plugin-actions">
+            ${p.id === 'tag_macros' && p.enabled ? `<button type="button" class="btn-plugin-settings btn-open-macro-editor" title="Edit Tag Macros">⚡ Macros</button>` : ''}
+            ${hasSchema ? `<button type="button" class="btn-plugin-settings btn-plugin-gear" data-plugin-id="${p.id}" title="Configure ${escapeHtml(p.name)}">⚙️</button>` : ''}
+            <label class="obsidian-toggle" title="${p.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}">
+              <input type="checkbox" class="plugin-toggle-checkbox" data-plugin-id="${p.id}" ${p.enabled ? 'checked' : ''}>
+              <span class="obsidian-toggle-track"></span>
+            </label>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('.btn-plugin-gear').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const pid = e.currentTarget.getAttribute('data-plugin-id');
+        const plugin = installedPluginsCache.find(p => p.id === pid);
+        if (plugin) openPluginConfigModal(plugin);
+      });
+    });
+
+    container.querySelectorAll('.btn-open-macro-editor').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (typeof openMacroEditorModal === 'function') openMacroEditorModal();
+      });
+    });
+
+    container.querySelectorAll('.plugin-toggle-checkbox').forEach(cb => {
+      cb.addEventListener('change', async (e) => {
+        const pid = e.target.getAttribute('data-plugin-id');
+        const isEnabled = e.target.checked;
+        try {
+          await fetch('/api/plugins/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plugin_id: pid, enabled: isEnabled })
+          });
+          showToast(`${isEnabled ? 'Enabled' : 'Disabled'} ${pid}`);
+          if (pid === 'obsidian_sync' && settingsObsidianEnabled) {
+            settingsObsidianEnabled.checked = isEnabled;
+          }
+          await syncPluginUIState();
+          await loadPluginsList();
+        } catch (err) {
+          showToast('Failed to toggle plugin: ' + err.message);
+        }
+      });
+    });
+  }
+
   async function loadPluginsList() {
     const container = document.getElementById('settings-plugins-list');
     if (!container) return;
@@ -4872,69 +5141,14 @@
       const plugins = data.plugins || [];
       installedPluginsCache = plugins;
 
-      if (plugins.length === 0) {
-        container.innerHTML = '<p class="empty-state-text" style="color:var(--text-muted); font-size:12px;">No plugins detected in <code>plugins/</code>.</p>';
-        return;
+      const searchInp = document.getElementById('plugins-search-input');
+      if (searchInp && !searchInp.dataset.bound) {
+        searchInp.dataset.bound = '1';
+        searchInp.addEventListener('input', () => {
+          renderInstalledPluginsRows(installedPluginsCache, searchInp.value);
+        });
       }
-      container.innerHTML = plugins.map(p => {
-        const hasSchema = Array.isArray(p.settings_schema) && p.settings_schema.length > 0;
-        return `
-          <div class="plugin-card" data-plugin-id="${p.id}">
-            <div class="plugin-card-header">
-              <div class="plugin-info">
-                <span class="plugin-title">📦 ${p.name} <span class="plugin-version">v${p.version}</span></span>
-                <p class="plugin-desc">${p.description || ''}</p>
-              </div>
-              <div class="plugin-actions">
-                ${p.id === 'tag_macros' && p.enabled ? `<button type="button" class="btn-plugin-settings btn-open-macro-editor">⚡ Macros</button>` : ''}
-                ${hasSchema ? `<button type="button" class="btn-plugin-settings" data-plugin-id="${p.id}">⚙️ Configure</button>` : ''}
-                <label class="settings-toggle-label" title="${p.enabled ? 'Click to disable' : 'Click to enable'}">
-                  <input type="checkbox" class="plugin-toggle-checkbox" data-plugin-id="${p.id}" ${p.enabled ? 'checked' : ''}>
-                  <span class="toggle-switch"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      container.querySelectorAll('.btn-plugin-settings').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          const pid = e.currentTarget.getAttribute('data-plugin-id');
-          const plugin = installedPluginsCache.find(p => p.id === pid);
-          if (plugin) {
-            openPluginConfigModal(plugin);
-          }
-        });
-      });
-
-      container.querySelectorAll('.btn-open-macro-editor').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (typeof openMacroEditorModal === 'function') openMacroEditorModal();
-        });
-      });
-
-      container.querySelectorAll('.plugin-toggle-checkbox').forEach(cb => {
-        cb.addEventListener('change', async (e) => {
-          const pid = e.target.getAttribute('data-plugin-id');
-          const isEnabled = e.target.checked;
-          try {
-            await fetch('/api/plugins/toggle', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ plugin_id: pid, enabled: isEnabled })
-            });
-            showToast(`${isEnabled ? 'Enabled' : 'Disabled'} ${pid}`);
-            if (pid === 'obsidian_sync' && settingsObsidianEnabled) {
-              settingsObsidianEnabled.checked = isEnabled;
-            }
-            await syncPluginUIState();
-            await loadPluginsList();
-          } catch (err) {
-            showToast('Failed to toggle plugin: ' + err.message);
-          }
-        });
-      });
+      renderInstalledPluginsRows(plugins, searchInp ? searchInp.value : '');
     } catch (e) {
       console.warn('Failed to load plugins list:', e);
     }
@@ -4974,11 +5188,34 @@
         }
       });
 
+      if (window.MnemosyneDock) {
+        window.MnemosyneDock.syncAfterPluginVisibilityChange();
+      }
+
+      // Hide disabled plugin controls in header & UI
+      if (gitStatusPill) {
+        gitStatusPill.classList.toggle('hidden', !activePluginIds.has('git_sync'));
+      }
+      const obsidianCard = document.getElementById('obsidian-sync-card');
+      if (obsidianCard) {
+        obsidianCard.classList.toggle('hidden', !activePluginIds.has('obsidian_sync'));
+      }
+
       // Sync tag macros cache
       if (activePluginIds.has('tag_macros')) {
         await loadTagMacros();
       } else {
         tagMacrosState = { macros: [], auto_rules: [], config: { expand_on_space: false, auto_tag_on_save: false } };
+      }
+
+      // Initialize Timetable & Routine plugin UI if enabled
+      if (activePluginIds.has('timetable_sync') && window.MnemosyneTimetable) {
+        window.MnemosyneTimetable.init({
+          showToast,
+          escapeHtml,
+          getCurrentDate: () => currentDate,
+          onChanged: () => loadBlocksForDate(currentDate)
+        });
       }
     } catch (e) {
       console.warn('Failed to sync plugin UI state:', e);
@@ -5033,15 +5270,26 @@
           return `<div class="barcode-seg" style="background:${color};"></div>`;
         }).join('');
 
+        const topCatsHtml = (dayObj.top_categories || []).slice(0, 3).map(c =>
+          `<div class="month-cat-pill" title="${escapeHtml(c.name)}: ${c.hours.toFixed(1)}h">
+            <span class="cat-dot" style="background:${c.color};"></span>
+            <span class="month-cat-name">${escapeHtml(c.name)}</span>
+            <span class="month-cat-hrs">${c.hours.toFixed(1)}h</span>
+          </div>`
+        ).join('');
+
+        const accentStyle = dayObj.logged_hours > 0 && dayObj.dominant_category_color
+          ? `border-top: 2px solid ${dayObj.dominant_category_color};`
+          : '';
+
         html += `
-          <div class="month-day-card ${isToday ? 'is-today' : ''}" data-date="${dayObj.date}">
-            <div>
-              <div class="month-day-top">
-                <span class="month-day-num">${dayObj.day}</span>
-                ${dayObj.logged_hours > 0 ? `<span class="month-day-hours">${dayObj.logged_hours}h</span>` : ''}
-              </div>
-              <div class="month-day-headline">${dayObj.headline ? escapeHtml(dayObj.headline) : '<span style="opacity:0.35;">—</span>'}</div>
+          <div class="month-day-card ${isToday ? 'is-today' : ''}" data-date="${dayObj.date}" style="${accentStyle}">
+            <div class="month-day-top">
+              <span class="month-day-num">${dayObj.day}</span>
+              ${dayObj.logged_hours > 0 ? `<span class="month-day-hours">${dayObj.logged_hours}h</span>` : ''}
             </div>
+            <div class="month-day-headline">${dayObj.headline ? escapeHtml(dayObj.headline) : '<span style="opacity:0.3;">—</span>'}</div>
+            <div class="month-cats-list">${topCatsHtml}</div>
             <div class="month-barcode-strip" title="${dayObj.logged_blocks}/48 blocks">${barcodeHtml}</div>
           </div>
         `;
@@ -5084,12 +5332,31 @@
       const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'];
       const daysMap = data.days || {};
+      const catMeta = data.category_meta || {};
+      const todayStr = getLocalDateString();
 
-      let html = '<div class="yaag-months-grid">';
+      let legendHtml = '<div class="yaag-legend-bar">';
+      if (yaagColorMode === 'density') {
+        legendHtml += '<span class="yaag-legend-title">Density:</span>';
+        [0.2, 0.4, 0.65, 0.85, 1.0].forEach((alpha, i) => {
+          const hrs = ['<4h', '8h', '14h', '18h', '24h'][i];
+          legendHtml += `<span class="yaag-legend-item"><span class="yaag-legend-swatch" style="background: rgba(122, 162, 247, ${alpha});"></span>${hrs}</span>`;
+        });
+      } else {
+        legendHtml += '<span class="yaag-legend-title">Dominant Activity:</span>';
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach(code => {
+          const m = catMeta[code];
+          if (m) {
+            legendHtml += `<span class="yaag-legend-item"><span class="yaag-legend-swatch" style="background: ${m.color};"></span>${escapeHtml(m.name)}</span>`;
+          }
+        });
+      }
+      legendHtml += '</div>';
+
+      let html = legendHtml + '<div class="yaag-months-grid">';
       for (let m = 1; m <= 12; m++) {
         const firstDt = new Date(year, m - 1, 1);
         const daysInMonth = new Date(year, m, 0).getDate();
-        // Convert JS getDay (0=Sun..6=Sat) to Mon-start (0=Mon..6=Sun)
         const leadingPads = (firstDt.getDay() + 6) % 7;
 
         let cellsHtml = '';
@@ -5102,19 +5369,20 @@
           let bgStyle = '';
           if (info.logged_blocks > 0) {
             if (yaagColorMode === 'density') {
-              const alpha = Math.min(1.0, Math.max(0.2, info.logged_blocks / 36));
+              const alpha = Math.min(1.0, Math.max(0.22, info.logged_blocks / 36));
               bgStyle = `background: rgba(122, 162, 247, ${alpha.toFixed(2)});`;
             } else {
-              bgStyle = `background: ${info.dominant_category_color}; opacity: ${Math.min(1.0, Math.max(0.45, info.logged_blocks / 24)).toFixed(2)};`;
+              bgStyle = `background: ${info.dominant_category_color}; opacity: ${Math.min(1.0, Math.max(0.55, info.logged_blocks / 24)).toFixed(2)};`;
             }
           }
-          const titleTxt = `${dStr}: ${info.logged_hours}h (${info.dominant_category_name})${info.headline ? ' — ' + info.headline : ''}`;
-          cellsHtml += `<div class="yaag-day-cell" data-date="${dStr}" style="${bgStyle}" title="${escapeHtml(titleTxt)}">${d}</div>`;
+          const isTodayCls = dStr === todayStr ? ' is-today' : '';
+          cellsHtml += `<div class="yaag-day-cell${isTodayCls}" data-date="${dStr}" style="${bgStyle}">${d}</div>`;
         }
 
         html += `
           <div class="yaag-month-block">
             <div class="yaag-month-title"><span>${monthNames[m - 1]}</span></div>
+            <div class="yaag-weekdays-mini"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
             <div class="yaag-days-grid">${cellsHtml}</div>
           </div>
         `;
@@ -5123,13 +5391,39 @@
       container.innerHTML = html;
 
       container.querySelectorAll('.yaag-day-cell[data-date]').forEach(cell => {
+        const targetDate = cell.getAttribute('data-date');
         cell.addEventListener('click', () => {
-          const targetDate = cell.getAttribute('data-date');
           if (targetDate) {
             loadBlocksForDate(targetDate);
             showToast(`Jumped to ${targetDate}`);
           }
         });
+        cell.addEventListener('mouseenter', (e) => {
+          const info = daysMap[targetDate];
+          if (!info) return;
+          const topCatsHtml = (info.top_categories || []).map(c =>
+            `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11px;">
+              <span><span class="cat-dot" style="background:${c.color};display:inline-block;margin-right:5px;"></span>${escapeHtml(c.name)}</span>
+              <strong>${c.hours.toFixed(1)}h</strong>
+            </div>`
+          ).join('');
+          const htmlTip = `
+            <div class="tooltip-meta-row">
+              <span>📅 ${targetDate}${info.weekday ? ' · ' + info.weekday : ''}</span>
+              <span>${info.logged_hours.toFixed(1)}h (${info.logged_blocks}/48)</span>
+            </div>
+            ${info.headline ? `<div style="font-size:11px;color:var(--accent-blue);margin:4px 0;font-weight:600;">"${escapeHtml(info.headline)}"</div>` : ''}
+            ${info.logged_blocks > 0 ? `
+              <div style="font-size:11px;color:var(--text-secondary);margin:4px 0;">
+                Deep Work: <strong>${(info.deep_work_hours || 0).toFixed(1)}h</strong> · Sleep: <strong>${(info.sleep_hours || 0).toFixed(1)}h</strong>
+              </div>
+              ${topCatsHtml ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--border-subtle);">${topCatsHtml}</div>` : ''}
+            ` : `<div style="font-size:11px;color:var(--text-muted);font-style:italic;margin-top:3px;">No blocks logged</div>`}
+          `;
+          showAppTooltip(e.clientX, e.clientY, htmlTip);
+        });
+        cell.addEventListener('mousemove', (e) => moveAppTooltip(e.clientX, e.clientY));
+        cell.addEventListener('mouseleave', hideAppTooltip);
       });
     } catch (e) {
       console.warn('YAAG load error:', e);
@@ -5413,6 +5707,376 @@
   }
 
   // --- Initializer ---
+  function initCommandPalette() {
+    if (!window.MnemosynePalette) return;
+    window.MnemosynePalette.init(() => {
+      const cmds = [];
+
+      // 1. Panes & Enabled Plugins
+      document.querySelectorAll('.ws-tab').forEach(tab => {
+        if (tab.classList.contains('hidden')) return;
+        const paneId = tab.dataset.pane;
+        const label = tab.textContent.trim();
+        cmds.push({
+          id: `pane:${paneId}`,
+          category: 'View',
+          icon: '◫',
+          label: `Go to ${label}`,
+          keywords: `${paneId} tab switch`,
+          run: () => switchWorkspacePane(paneId)
+        });
+      });
+
+      // 2. Dock & Layout Controls
+      cmds.push(
+        {
+          id: 'dock:focus',
+          category: 'Layout',
+          icon: '🧘',
+          label: 'Toggle Focus Mode (Collapse Side Docks)',
+          keywords: 'zen distraction free hide sidebar',
+          run: () => document.getElementById('btn-focus-mode')?.click()
+        },
+        {
+          id: 'dock:reset',
+          category: 'Layout',
+          icon: '↺',
+          label: 'Reset Dock Layout to Default',
+          keywords: 'restore layout default',
+          run: () => document.getElementById('btn-reset-layout')?.click()
+        },
+        {
+          id: 'dock:move-left',
+          category: 'Layout',
+          icon: '◀',
+          label: `Move Active Pane (${activePaneId}) to Left Dock`,
+          keywords: 'dock sidebar left move',
+          run: () => window.MnemosyneDock?.movePaneToZone(activePaneId, 'left')
+        },
+        {
+          id: 'dock:move-center',
+          category: 'Layout',
+          icon: '■',
+          label: `Move Active Pane (${activePaneId}) to Center Stage`,
+          keywords: 'dock center move',
+          run: () => window.MnemosyneDock?.movePaneToZone(activePaneId, 'center')
+        },
+        {
+          id: 'dock:move-right',
+          category: 'Layout',
+          icon: '▶',
+          label: `Move Active Pane (${activePaneId}) to Right Dock`,
+          keywords: 'dock sidebar right move',
+          run: () => window.MnemosyneDock?.movePaneToZone(activePaneId, 'right')
+        }
+      );
+
+      // 3. Date & Navigation
+      cmds.push(
+        {
+          id: 'nav:today',
+          category: 'Date',
+          icon: '📅',
+          label: 'Jump to Today',
+          shortcut: 't',
+          keywords: 'today current date',
+          run: () => btnToday?.click()
+        },
+        {
+          id: 'nav:now',
+          category: 'Date',
+          icon: '⏱️',
+          label: 'Jump to Current 30-min Block (Now)',
+          shortcut: 'n',
+          keywords: 'now scroll block',
+          run: () => btnNow?.click()
+        },
+        {
+          id: 'nav:prev-day',
+          category: 'Date',
+          icon: '◀',
+          label: 'Previous Day',
+          shortcut: 'h',
+          keywords: 'yesterday back',
+          run: () => btnPrevDay?.click()
+        },
+        {
+          id: 'nav:next-day',
+          category: 'Date',
+          icon: '▶',
+          label: 'Next Day',
+          shortcut: 'l',
+          keywords: 'tomorrow forward',
+          run: () => btnNextDay?.click()
+        }
+      );
+
+      // 4. Modals & Tools
+      cmds.push(
+        {
+          id: 'tool:search',
+          category: 'Tools',
+          icon: '🔍',
+          label: 'Open Search & Find/Replace',
+          shortcut: '/',
+          keywords: 'query filter replace',
+          run: () => document.getElementById('btn-open-analytics')?.click()
+        },
+        {
+          id: 'tool:tags',
+          category: 'Tools',
+          icon: '📁',
+          label: 'Open Tag Directory',
+          keywords: 'tags categories folders',
+          run: () => document.getElementById('btn-open-tag-directory')?.click()
+        },
+        {
+          id: 'tool:settings',
+          category: 'Tools',
+          icon: '⚙️',
+          label: 'Open Settings & Plugins',
+          keywords: 'preferences appearance wallpaper plugins',
+          run: () => document.getElementById('btn-open-settings')?.click()
+        }
+      );
+
+      // 5. Themes
+      const themes = [
+        ['tokyo-night', 'Tokyo Night Dark'],
+        ['ayu-dark', 'Ayu Dark'],
+        ['github-dark', 'GitHub Dark'],
+        ['dracula', 'Dracula'],
+        ['nord', 'Nord'],
+        ['catppuccin', 'Catppuccin Mocha']
+      ];
+      themes.forEach(([val, name]) => {
+        cmds.push({
+          id: `theme:${val}`,
+          category: 'Theme',
+          icon: '🎨',
+          label: `Theme: ${name}`,
+          keywords: 'color theme appearance',
+          run: () => applyTheme(val)
+        });
+      });
+
+      return cmds;
+    });
+  }
+
+  function initCategoryManager() {
+    const btnOpen = document.getElementById('btn-manage-categories');
+    const panel = document.getElementById('category-manager-panel');
+    const btnClose = document.getElementById('btn-close-category-manager');
+    const emojiInput = document.getElementById('cat-mgr-emoji');
+    const nameInput = document.getElementById('cat-mgr-name');
+    const colorInput = document.getElementById('cat-mgr-color');
+    const btnAdd = document.getElementById('btn-cat-mgr-add');
+    const listEl = document.getElementById('cat-mgr-list');
+    if (!btnOpen || !panel || !listEl) return;
+
+    const refreshCategoriesUI = async () => {
+      await loadCategories();
+      renderLegend();
+      if (typeof renderTagDirectory === 'function') {
+        const searchEl = document.getElementById('tag-dir-search');
+        renderTagDirectory(searchEl ? searchEl.value : '');
+      }
+      if (typeof loadBlocksForDate === 'function' && currentDate) {
+        await loadBlocksForDate(currentDate);
+      }
+    };
+
+    const renderList = () => {
+      listEl.innerHTML = '';
+      const entries = Object.entries(categoryInfo)
+        .map(([codeStr, info]) => ({ code: parseInt(codeStr, 10), ...info }))
+        .filter(c => c.code >= 0)
+        .sort((a, b) => a.code - b.code);
+
+      entries.forEach(cat => {
+        const row = document.createElement('div');
+        row.className = 'cat-mgr-row';
+        const isProtected = cat.code === 0;
+        row.innerHTML = `
+          <input type="text" class="cat-mgr-row-emoji" value="${escapeHtml(cat.emoji || '🏷️')}" maxlength="4" ${isProtected ? 'title="System Sleep category"' : ''} />
+          <input type="text" class="cat-mgr-row-name" value="${escapeHtml(cat.name || '')}" ${isProtected ? 'disabled title="System Sleep category name is locked"' : ''} />
+          <input type="color" class="cat-mgr-row-color" value="${escapeHtml(cat.color || '#64748b')}" />
+          <span class="cat-mgr-code-badge">${cat.code}</span>
+          <button type="button" class="secondary-btn small-btn cat-mgr-save-btn">Save</button>
+          ${cat.code >= 10 ? '<button type="button" class="danger-outline-btn small-btn cat-mgr-del-btn">Delete</button>' : '<span class="cat-mgr-lock-badge">System</span>'}
+        `;
+        const rowEmoji = row.querySelector('.cat-mgr-row-emoji');
+        const rowName = row.querySelector('.cat-mgr-row-name');
+        const rowColor = row.querySelector('.cat-mgr-row-color');
+        const saveBtn = row.querySelector('.cat-mgr-save-btn');
+        const delBtn = row.querySelector('.cat-mgr-del-btn');
+
+        saveBtn?.addEventListener('click', async () => {
+          const name = rowName.value.trim();
+          if (!name) return showToast('Category name cannot be empty', 'error');
+          try {
+            const res = await fetch('/api/categories', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                code: cat.code,
+                name,
+                color: rowColor.value,
+                emoji: rowEmoji.value.trim() || '🏷️'
+              })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed to save category');
+            showToast(`Saved category "${name}"`, 'success');
+            await refreshCategoriesUI();
+            renderList();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+
+        delBtn?.addEventListener('click', async () => {
+          if (!confirm(`Delete custom category "${cat.name}"? Any tags mapped to it will become Unmatched.`)) return;
+          try {
+            const res = await fetch(`/api/categories/${cat.code}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Failed to delete category');
+            showToast(`Deleted category "${cat.name}"`, 'success');
+            await refreshCategoriesUI();
+            renderList();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+
+        listEl.appendChild(row);
+      });
+    };
+
+    btnOpen.addEventListener('click', () => {
+      const hidden = panel.style.display === 'none' || !panel.style.display;
+      panel.style.display = hidden ? 'block' : 'none';
+      if (hidden) renderList();
+    });
+
+    btnClose?.addEventListener('click', () => {
+      panel.style.display = 'none';
+    });
+
+    btnAdd?.addEventListener('click', async () => {
+      const name = (nameInput?.value || '').trim();
+      if (!name) return showToast('Enter a category name', 'error');
+      try {
+        const res = await fetch('/api/categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            color: colorInput?.value || '#38bdf8',
+            emoji: (emojiInput?.value || '').trim() || '🏷️'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed to create category');
+        if (nameInput) nameInput.value = '';
+        showToast(`Created category "${name}" (code ${data.code})`, 'success');
+        await refreshCategoriesUI();
+        renderList();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
+  function initPhase4DataControls() {
+    const banner = document.getElementById('sample-data-banner');
+    const btnBannerReset = document.getElementById('btn-banner-reset-data');
+    const btnBannerDismiss = document.getElementById('btn-banner-dismiss');
+    const btnSettingsReset = document.getElementById('btn-reset-sample-data');
+    const btnImport = document.getElementById('btn-import-backup');
+    const importFileInput = document.getElementById('import-backup-file');
+    const btnDiagnostics = document.getElementById('btn-copy-diagnostics');
+
+    const checkSampleBanner = async () => {
+      if (!banner) return;
+      if (sessionStorage.getItem('mnemosyne_sample_banner_dismissed') === '1') {
+        banner.style.display = 'none';
+        return;
+      }
+      try {
+        const res = await fetch('/api/settings');
+        if (!res.ok) return;
+        const cfg = await res.json();
+        banner.style.display = cfg.is_sample_data ? 'flex' : 'none';
+      } catch (_) {}
+    };
+
+    const performCleanSlateReset = async () => {
+      if (!confirm('Clear all sample/existing logs and start fresh? A backup CSV will be saved automatically in data/backups/. Starter tags will be kept.')) {
+        return;
+      }
+      try {
+        const res = await fetch('/api/data/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keep_tags: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed to reset data');
+        if (banner) banner.style.display = 'none';
+        showToast('Workspace reset! Backup saved.', 'success');
+        currentDate = getLocalDateString();
+        await loadQuickTags();
+        await loadBlocksForDate(currentDate);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    btnBannerReset?.addEventListener('click', performCleanSlateReset);
+    btnSettingsReset?.addEventListener('click', performCleanSlateReset);
+    btnBannerDismiss?.addEventListener('click', () => {
+      sessionStorage.setItem('mnemosyne_sample_banner_dismissed', '1');
+      if (banner) banner.style.display = 'none';
+    });
+
+    btnImport?.addEventListener('click', () => importFileInput?.click());
+    importFileInput?.addEventListener('change', async () => {
+      const file = importFileInput.files?.[0];
+      if (!file) return;
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await fetch('/api/import/backup', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Import failed');
+        if (banner) banner.style.display = 'none';
+        showToast(`Imported ${data.imported_rows} blocks from CSV`, 'success');
+        await loadBlocksForDate(currentDate);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        importFileInput.value = '';
+      }
+    });
+
+    btnDiagnostics?.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/system/diagnostics');
+        const diag = await res.json();
+        if (!res.ok) throw new Error(diag.detail || 'Failed to load diagnostics');
+        const text = JSON.stringify(diag, null, 2);
+        await navigator.clipboard.writeText(text);
+        showToast('Diagnostic report copied to clipboard', 'success');
+      } catch (err) {
+        showToast(err.message || 'Could not copy diagnostics', 'error');
+      }
+    });
+
+    checkSampleBanner();
+  }
+
   async function init() {
     // Immediately apply saved or default theme
     applyTheme(currentTheme);
@@ -5421,19 +6085,20 @@
     initEvents();
     initWallpaper();
     initTagDirectory();
+    initCategoryManager();
     initBatchTagAdd();
     initFindReplace();
     initHeatmapHover();
     initTutorial();
     initWorkspaceTabs();
     initDailyHeadline();
-    initTimetableTemplates();
     initCourseTargetsAndPacing();
     initObsidianSync();
     initVimNavigation();
     initReleaseNotesAndAbout();
     initAnalyticsTooltips();
     initSettingsModal();
+    initPhase4DataControls();
     initPluginConfigModal();
     initCalendarHorizons();
     initCircadianSleepLab();
@@ -5450,6 +6115,13 @@
     currentDate = initialDate;
     await loadQuickTags();
     await loadBlocksForDate(initialDate);
+
+    const paneParam = urlParams.get('pane');
+    if (paneParam && document.getElementById(paneParam)) {
+      switchWorkspacePane(paneParam);
+    }
+
+    initCommandPalette();
 
     // Live 'Now' block ticker every 60s
     if (nowTickerTimer) clearInterval(nowTickerTimer);

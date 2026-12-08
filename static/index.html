@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mnemosyne v2 | Personal Time Tracker</title>
+  <title>Nemo · Personal Time Tracker (Project Mnemosyne)</title>
   
   <!-- PWA & Mobile Meta Tags -->
   <link rel="manifest" href="/static/manifest.json">
@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Mnemosyne">
+  <meta name="apple-mobile-web-app-title" content="Nemo">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,10 +23,10 @@
   <!-- Top App Bar / Navigation -->
   <header class="app-header">
     <div class="header-brand">
-      <div class="brand-logo">M</div>
+      <div class="brand-logo">N</div>
       <div class="brand-text">
-        <h1>Mnemosyne <button id="btn-open-about" class="version-tag-btn" title="About Mnemosyne & Release Lore: v2.4 Calliope">v2.4 Calliope</button></h1>
-        <p class="subtitle">Longitudinal Behavior Memory Engine</p>
+        <h1>Nemo <button id="btn-open-about" class="version-tag-btn" title="About Nemo & Project Mnemosyne Release Lore: v2.4 Calliope">v2.4 Calliope</button></h1>
+        <p class="subtitle">Project Mnemosyne · Longitudinal Memory Engine</p>
       </div>
     </div>
 
@@ -48,6 +48,22 @@
       <button id="btn-open-tag-directory" class="tool-btn" title="Tag Directory: Browse all tags by Category Folder">
         <span class="icon">📁</span>
         <span class="btn-label">Tags</span>
+      </button>
+
+      <!-- Command Palette Trigger -->
+      <button id="btn-open-palette" class="tool-btn" title="Command Palette (Ctrl+K / Cmd+K)">
+        <span class="icon">⌘</span>
+        <span class="btn-label">Commands</span>
+      </button>
+
+      <!-- Focus Mode & Layout Reset -->
+      <button id="btn-focus-mode" class="tool-btn" title="Focus Mode: Collapse side docks for distraction-free logging">
+        <span class="icon">◫</span>
+        <span class="btn-label">Focus</span>
+      </button>
+      <button id="btn-reset-layout" class="tool-btn" title="Reset dock layout to default">
+        <span class="icon">↺</span>
+        <span class="btn-label">Layout</span>
       </button>
 
       <!-- Settings & Preferences Trigger -->
@@ -75,6 +91,17 @@
     </div>
   </header>
 
+  <!-- Sample Data Clean-Slate Onboarding Banner -->
+  <div id="sample-data-banner" class="sample-data-banner hidden">
+    <div class="sample-banner-text">
+      <span>👋 Exploring 30 days of sample data. Ready to track your own time?</span>
+    </div>
+    <div class="sample-banner-actions">
+      <button type="button" id="btn-banner-reset-data" class="btn-primary-action small-btn">🧹 Clear Sample Data &amp; Start Fresh</button>
+      <button type="button" id="btn-banner-dismiss" class="modal-close-btn" title="Dismiss banner">&times;</button>
+    </div>
+  </div>
+
   <!-- Floating Batch Selection Action Bar -->
   <div id="batch-action-bar" class="batch-bar hidden">
     <div class="batch-bar-content">
@@ -83,7 +110,8 @@
         <span id="batch-range-label" class="batch-range"></span>
       </div>
       <div class="batch-input-wrap">
-        <input type="text" id="batch-entry-input" placeholder="Type entry once with #tags (e.g. CS Practical #cs)..." autocomplete="off">
+        <span class="batch-typing-cue">✏️ Type here:</span>
+        <input type="text" id="batch-entry-input" placeholder="Type activity for selected blocks (Enter to apply)..." autocomplete="off">
         <button id="btn-batch-apply" class="batch-btn apply-btn" title="Replace selection with this entry">Apply</button>
         <button id="btn-batch-append" class="batch-btn append-btn" title="Append tag to existing text in selected blocks">+ Append Tag</button>
         <button id="btn-batch-cancel" class="batch-btn cancel-btn">Clear</button>
@@ -97,90 +125,120 @@
   <!-- Universal Rich Hover Tooltip -->
   <div id="app-tooltip" class="app-tooltip hidden" aria-hidden="true"></div>
 
-  <!-- Main Split Layout -->
-  <main class="app-layout">
-    <!-- Left Column: Daily 48-Block Timeline -->
-    <section class="timeline-column" id="timeline-container">
-      <!-- Compact Day Selector & Date Navigation Bar -->
-      <div class="timeline-date-bar" id="timeline-date-bar">
-        <button id="btn-prev-day" class="nav-btn nav-btn-compact" title="Previous Day (Hotkey: h / Left Arrow)">
-          <span class="icon">◀</span>
-        </button>
-        <div class="date-picker-wrap compact-picker">
-          <input type="date" id="date-input" aria-label="Selected Date">
-          <span id="date-weekday-label" class="weekday-label">Monday</span>
-        </div>
-        <div class="date-quick-jumps">
-          <button id="btn-today" class="nav-btn today-btn small-nav" title="Jump to Today (Hotkey: t)">Today</button>
-          <button id="btn-now" class="nav-btn now-btn small-nav" title="Jump to Current 30-min Block (Hotkey: n)">⏱️ Now</button>
-        </div>
-        <button id="btn-next-day" class="nav-btn nav-btn-compact" title="Next Day (Hotkey: l / Right Arrow)">
-          <span class="icon">▶</span>
-        </button>
+  <!-- Main 3-Zone Split-Dock Layout (Data Entry Front-and-Center) -->
+  <main class="app-dock-layout" id="app-dock-layout">
+    <!-- Left Dock Zone (Collapsed by default when empty; drag any tab here) -->
+    <section class="dock-zone dock-collapsed" id="dock-left" data-dock="left">
+      <div class="dock-header">
+        <div class="dock-tab-bar" id="dock-tabs-left"></div>
+        <button type="button" class="dock-collapse-btn" data-dock="left" title="Collapse Left Dock">✕</button>
       </div>
-
-      <div class="column-header">
-        <div class="col-title-wrap">
-          <h2>Daily Timeline</h2>
-          <span class="blocks-summary" id="timeline-summary">48 Blocks · 24.0 Hours</span>
-        </div>
-        <div class="timeline-actions">
-          <button id="btn-quick-fill-lastweek" class="tool-btn small-btn" title="Copy full day's activities from same weekday last week">
-            <span class="icon">⚡</span> Fill Last Week
-          </button>
-        </div>
-      </div>
-
-      <!-- Daily Headline Micro-Log Banner -->
-      <div class="daily-headline-card" id="daily-headline-card">
-        <span class="headline-icon" title="Daily Narrative Headline">📰</span>
-        <input type="text" id="daily-headline-input" class="daily-headline-input" placeholder="Add headline for this day (e.g. CSD practical + compiler milestone)..." autocomplete="off" />
-        <span id="headline-save-indicator" class="headline-indicator hidden">Saved</span>
-      </div>
-
-      <!-- Quick-Tap Frequent Tags Bar -->
-      <div class="quick-tags-bar" id="quick-tags-bar">
-        <span class="quick-tags-label"><span class="icon">⚡</span> Quick:</span>
-        <div class="quick-tags-list" id="quick-tags-list">
-          <span class="quick-tags-loading">Loading tags...</span>
-        </div>
-        <button id="btn-quick-open-directory" class="quick-tag-browse-btn" title="Browse full Tag Directory by category folders">📁 All Folders</button>
-      </div>
-
-      <!-- Vertical Blocks List -->
-      <div class="blocks-list" id="blocks-list">
-        <div class="loading-placeholder">Loading 48 time blocks...</div>
+      <div class="dock-panes" id="dock-panes-left">
+        <div class="dock-drop-placeholder">Drop a tab here</div>
       </div>
     </section>
 
-    <!-- Right Column: Multi-Pane Workspace -->
-    <section class="workspace-column">
-      <!-- Workspace Navigation Tabs -->
-      <div class="workspace-tabs-header">
-        <div class="workspace-tabs">
-          <button class="ws-tab active" data-pane="pane-weekly">
-            <span class="tab-icon">📊</span> Weekly Grid
-          </button>
-          <button class="ws-tab" data-pane="pane-heatmap">
-            <span class="tab-icon">🗺️</span> Heatmap
-          </button>
-          <button class="ws-tab" data-pane="pane-lastweek">
-            <span class="tab-icon">⏳</span> Last Week
-          </button>
-          <button class="ws-tab" data-pane="pane-stats">
-            <span class="tab-icon">📈</span> Breakdown
-          </button>
-          <button class="ws-tab plugin-tab hidden" data-pane="pane-month" data-plugin-id="calendar_horizons">
-            <span class="tab-icon">📅</span> Month
-          </button>
-          <button class="ws-tab plugin-tab hidden" data-pane="pane-yaag" data-plugin-id="calendar_horizons">
-            <span class="tab-icon">🗓️</span> YAAG
-          </button>
-          <button class="ws-tab plugin-tab hidden" data-pane="pane-sleep-lab" data-plugin-id="circadian_sleep">
-            <span class="tab-icon">🌙</span> Sleep Lab
+    <div class="dock-resizer hidden" id="dock-resizer-left" title="Drag to resize left dock"></div>
+
+    <!-- Center Stage: Daily 48-Block Timeline (Front & Center by default) -->
+    <section class="dock-zone dock-center" id="dock-center" data-dock="center">
+      <div class="dock-header">
+        <div class="dock-tab-bar" id="dock-tabs-center">
+          <button class="ws-tab active" data-pane="pane-daily" draggable="true">
+            <span class="tab-icon">📝</span> Daily Timeline
           </button>
         </div>
       </div>
+      <div class="dock-panes" id="dock-panes-center">
+        <div class="workspace-pane active timeline-column" id="pane-daily">
+          <div id="timeline-container" class="timeline-inner-wrap">
+            <!-- Compact Day Selector & Date Navigation Bar -->
+            <div class="timeline-date-bar" id="timeline-date-bar">
+              <button id="btn-prev-day" class="nav-btn nav-btn-compact" title="Previous Day (Hotkey: h / Left Arrow)">
+                <span class="icon">◀</span>
+              </button>
+              <div class="date-picker-wrap compact-picker">
+                <input type="date" id="date-input" aria-label="Selected Date">
+                <span id="date-weekday-label" class="weekday-label">Monday</span>
+              </div>
+              <div class="date-quick-jumps">
+                <button id="btn-today" class="nav-btn today-btn small-nav" title="Jump to Today (Hotkey: t)">Today</button>
+                <button id="btn-now" class="nav-btn now-btn small-nav" title="Jump to Current 30-min Block (Hotkey: n)">⏱️ Now</button>
+              </div>
+              <button id="btn-next-day" class="nav-btn nav-btn-compact" title="Next Day (Hotkey: l / Right Arrow)">
+                <span class="icon">▶</span>
+              </button>
+            </div>
+
+            <div class="column-header">
+              <div class="col-title-wrap">
+                <h2>Daily Timeline</h2>
+                <span class="blocks-summary" id="timeline-summary">48 Blocks · 24.0 Hours</span>
+              </div>
+            </div>
+
+            <!-- Daily Headline Micro-Log Banner -->
+            <div class="daily-headline-card" id="daily-headline-card">
+              <span class="headline-icon" title="Daily Narrative Headline">📰</span>
+              <input type="text" id="daily-headline-input" class="daily-headline-input" placeholder="Add headline for this day (e.g. CSD practical + compiler milestone)..." autocomplete="off" />
+              <span id="headline-save-indicator" class="headline-indicator hidden">Saved</span>
+            </div>
+
+            <!-- Quick-Tap Frequent Tags Bar -->
+            <div class="quick-tags-bar" id="quick-tags-bar">
+              <span class="quick-tags-label"><span class="icon">⚡</span> Quick:</span>
+              <div class="quick-tags-list" id="quick-tags-list">
+                <span class="quick-tags-loading">Loading tags...</span>
+              </div>
+              <button id="btn-quick-open-directory" class="quick-tag-browse-btn" title="Browse full Tag Directory by category folders">📁 All Folders</button>
+            </div>
+
+            <!-- Vertical Blocks List -->
+            <div class="blocks-list" id="blocks-list">
+              <div class="loading-placeholder">Loading 48 time blocks...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="dock-resizer" id="dock-resizer-right" title="Drag to resize right dock"></div>
+
+    <!-- Right Side Dock: Multi-Pane Workspace & Plugins -->
+    <section class="dock-zone workspace-column" id="dock-right" data-dock="right">
+      <div class="dock-header">
+        <div class="dock-tab-bar workspace-tabs" id="dock-tabs-right">
+          <button class="ws-tab active" data-pane="pane-weekly" draggable="true">
+            <span class="tab-icon">📊</span> Multi-Day Matrix
+          </button>
+          <button class="ws-tab" data-pane="pane-heatmap" draggable="true">
+            <span class="tab-icon">🗺️</span> Heatmap
+          </button>
+          <button class="ws-tab" data-pane="pane-lastweek" draggable="true">
+            <span class="tab-icon">⏳</span> Last Week
+          </button>
+          <button class="ws-tab" data-pane="pane-stats" draggable="true">
+            <span class="tab-icon">📈</span> Breakdown
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-month" data-plugin-id="calendar_horizons" draggable="true">
+            <span class="tab-icon">📅</span> Month
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-yaag" data-plugin-id="calendar_horizons" draggable="true">
+            <span class="tab-icon">🗓️</span> YAAG
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-sleep-lab" data-plugin-id="circadian_sleep" draggable="true">
+            <span class="tab-icon">🌙</span> Sleep Lab
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-timetable" data-plugin-id="timetable_sync" draggable="true">
+            <span class="tab-icon">🗓️</span> Timetable
+          </button>
+          <button class="ws-tab plugin-tab hidden" data-pane="pane-academics" data-plugin-id="academic_hub" draggable="true">
+            <span class="tab-icon">🎓</span> Academics
+          </button>
+        </div>
+        <button type="button" class="dock-collapse-btn" data-dock="right" title="Collapse Right Dock">✕</button>
+      </div>
+      <div class="dock-panes" id="dock-panes-right">
 
       <!-- Pane 1: Weekly Spreadsheet Matrix Grid -->
       <div class="workspace-pane active" id="pane-weekly">
@@ -192,10 +250,9 @@
             <button id="btn-next-week" class="nav-btn small-btn">Next ▶</button>
           </div>
           <div class="grid-view-selector" id="grid-view-selector">
-            <button class="grid-view-btn active" data-grid-view="calendar" id="btn-view-forward7" title="Dynamic 7 days starting from selected date (Today → Today+6, e.g. Tue–Mon)">Today+6</button>
-            <button class="grid-view-btn" data-grid-view="sunday" title="Calendar Week (Sunday → Saturday)">Sun–Sat</button>
-            <button class="grid-view-btn" data-grid-view="rolling7" title="Trailing 7 continuous days ending on selected date">7 Days</button>
-            <button class="grid-view-btn" data-grid-view="days3" title="3-day focused view (Yesterday, Today, Tomorrow)">3 Days</button>
+            <button class="grid-view-btn active" data-grid-view="7d" title="Trailing 7 days ending on selected date (rightmost column = Today)">7 Days</button>
+            <button class="grid-view-btn" data-grid-view="4w" title="Trailing 4 weeks (28 days, rightmost column = Today)">4 Weeks</button>
+            <button class="grid-view-btn" data-grid-view="12w" title="Trailing 12 weeks (~3 months, rightmost column = Today)">3 Months</button>
           </div>
           <div class="subbar-tools">
             <span class="pane-hint">Click any cell to edit or jump timeline</span>
@@ -249,8 +306,11 @@
             <button id="btn-clear-category-filter" class="tool-btn small-btn hidden" title="Show all categories">
               ✕ Clear Filter
             </button>
-            <button id="btn-refresh-heatmap" class="tool-btn small-btn" title="Refresh Heatmap Image">
+            <button id="btn-refresh-heatmap" class="tool-btn small-btn" title="Refresh Heatmap">
               <span class="icon">↻</span> Refresh
+            </button>
+            <button id="btn-download-heatmap-png" class="tool-btn small-btn" title="Export Heatmap as PNG">
+              <span class="icon">⬇️</span> PNG
             </button>
           </div>
         </div>
@@ -263,7 +323,9 @@
         <!-- Heatmap Viewport -->
         <div class="heatmap-viewport" id="heatmap-viewport">
           <div class="heatmap-wrapper" id="heatmap-wrapper">
-            <img id="heatmap-image" src="/api/heatmap?range=30d" alt="Mnemosyne Scoped Heatmap" loading="lazy">
+            <div id="heatmap-grid-canvas" class="heatmap-grid-canvas">
+              <div class="loading-placeholder">Loading heatmap...</div>
+            </div>
           </div>
         </div>
       </div>
@@ -272,7 +334,7 @@
       <div class="workspace-pane" id="pane-lastweek">
         <div class="pane-subbar">
           <div class="subbar-nav">
-            <span class="inspector-badge">Comparing <strong id="lw-today-name">Today</strong> vs <strong id="lw-past-name">7 Days Ago</strong></span>
+            <span class="inspector-badge">Comparing <strong id="lw-past-name">7 Days Ago</strong> vs <strong id="lw-today-name">Today</strong></span>
           </div>
           <div class="subbar-tools">
             <button id="btn-copy-entire-day" class="tool-btn small-btn action-highlight" title="Copy all entries from 7 days ago into today">
@@ -284,8 +346,8 @@
         <div class="lastweek-comparison-wrapper">
           <div class="lastweek-header-row">
             <span class="col-head time-head">Time</span>
-            <span class="col-head today-head">Today (<span id="lw-head-today"></span>)</span>
             <span class="col-head past-head">Last Week (<span id="lw-head-past"></span>)</span>
+            <span class="col-head today-head">Today (<span id="lw-head-today"></span>)</span>
             <span class="col-head action-head">Action</span>
           </div>
           <div class="lastweek-rows-container" id="lastweek-rows-container">
@@ -296,14 +358,24 @@
 
       <!-- Pane 4: Time Allocation & Breakdown Dashboard -->
       <div class="workspace-pane" id="pane-stats">
-        <div class="pane-subbar">
+        <div class="pane-subbar stats-garmin-subbar">
           <div class="stats-ranges">
-            <button class="stat-range-btn active" data-stat-range="week">This Week</button>
-            <button class="stat-range-btn" data-stat-range="day">Today</button>
-            <button class="stat-range-btn" data-stat-range="month">Last 30 Days</button>
+            <button class="nav-btn small-btn" id="btn-stats-prev" title="Previous period">◀</button>
+            <button class="stat-range-btn" data-stat-range="day">1D</button>
+            <button class="stat-range-btn active" data-stat-range="week">7D</button>
+            <button class="stat-range-btn" data-stat-range="4w">4W</button>
+            <button class="stat-range-btn" data-stat-range="12w">12W</button>
+            <button class="stat-range-btn" data-stat-range="custom">Custom</button>
+            <button class="nav-btn small-btn" id="btn-stats-next" title="Next period">▶</button>
+            <div id="stats-custom-dates" class="stats-custom-dates hidden">
+              <input type="date" id="stats-start-date">
+              <span style="color: var(--text-muted); font-size: 11px;">→</span>
+              <input type="date" id="stats-end-date">
+              <button type="button" id="btn-stats-apply-custom" class="nav-btn small-btn">Apply</button>
+            </div>
           </div>
           <div class="stats-subbar-right">
-            <span id="stats-title-label" class="stats-title-badge">Week Summary</span>
+            <span id="stats-title-label" class="stats-title-badge">7 Days</span>
             <button id="btn-copy-markdown-recap" class="tool-btn small-btn" title="Copy formatted Markdown recap to clipboard">
               <span class="icon">📋</span> Copy .md
             </button>
@@ -316,25 +388,25 @@
         <div class="stats-dashboard-content">
           <!-- Quick Metric Cards -->
           <div class="metric-cards-row">
-            <div class="metric-card" id="card-stat-total" data-tooltip="Total non-empty 30-minute blocks logged during this period (out of 24h per day).">
+            <div class="metric-card" id="card-stat-total" data-tooltip="Total non-empty 30-minute blocks logged during this period.">
               <span class="metric-value" id="stat-total-tracked">0.0h</span>
               <span class="metric-label">Logged Time ⓘ</span>
             </div>
-            <div class="metric-card" id="card-stat-rate" data-tooltip="Overall tracking completeness percentage across all 48 half-hour daily blocks.">
+            <div class="metric-card" id="card-stat-rate" data-tooltip="Overall tracking completeness percentage across all 48 half-hour daily blocks in this range.">
               <span class="metric-value" id="stat-tracking-rate">0%</span>
               <span class="metric-label">Coverage Rate ⓘ</span>
             </div>
-            <div class="metric-card" id="card-stat-deep-ratio" data-tooltip="Ratio of High-Cognition Work (Study + School + Projects) to Low-Cognition / Leisure (R&R + Social + Chores). Ratios > 1.0x indicate focus dominance.">
+            <div class="metric-card" id="card-stat-deep-ratio" data-tooltip="Ratio of High-Cognition Work (Study + School + Projects) to Low-Cognition / Leisure (R&R + Social + Chores).">
               <span class="metric-value" id="stat-deep-ratio">-</span>
               <span class="metric-label">Deep Work Ratio ⓘ</span>
             </div>
-            <div class="metric-card" id="card-stat-focus-density" data-tooltip="Percentage of your total waking hours dedicated to Study, School, and Projects.">
+            <div class="metric-card" id="card-stat-focus-density" data-tooltip="Percentage of your waking hours in this range dedicated to Study, School, and Projects.">
               <span class="metric-value" id="stat-focus-density">-</span>
               <span class="metric-label">Focus Density ⓘ</span>
             </div>
-            <div class="metric-card" id="card-stat-sri" data-tooltip="Sleep Regularity Index: The probability of being in the same state (asleep vs awake) at any two time points 24 hours apart. 100% is locked circadian consistency; >80% is high stability.">
-              <span class="metric-value" id="stat-sri-score">-</span>
-              <span class="metric-label">Sleep Regularity (SRI) ⓘ</span>
+            <div class="metric-card" id="card-stat-peak-hour" data-tooltip="The 60-minute hour of the day with the most Study, School, and Project hours in this range.">
+              <span class="metric-value" id="stat-peak-hour">-</span>
+              <span class="metric-label">Peak Productive Hour ⓘ</span>
             </div>
             <div class="metric-card" id="card-stat-top-cat">
               <span class="metric-value" id="stat-top-cat">—</span>
@@ -358,58 +430,13 @@
             </div>
           </div>
 
-          <!-- Coursework & Semester Goal Pacing -->
-          <div class="stats-section" id="course-pacing-section">
-            <div class="section-title-row">
-              <h3 class="section-title">🎯 Coursework & Goal Pacing (This Week)</h3>
-              <button id="btn-edit-course-targets" class="tool-btn small-btn" title="Edit Weekly Target Hours per course">⚙️ Set Targets</button>
-            </div>
-            <div class="course-pacing-list" id="course-pacing-list">
-              <div class="loading-placeholder">Loading course pacing...</div>
-            </div>
-          </div>
-
-          <!-- Chronobiology & Circadian Rhythm -->
-          <div class="stats-section" id="chronobiology-section">
-            <div class="section-title-row">
-              <h3 class="section-title">🌙 Chronobiology & Circadian Rhythm</h3>
-              <span id="chronotype-badge" class="chronotype-pill" data-tooltip="Circadian Chronotype: Derived from Munich ChronoType guidelines using sleep-corrected midpoints on free days. Night Owls experience peak alertness in the late afternoon/evening.">Analyzing...</span>
-            </div>
-            <div class="chrono-metrics-grid" id="chrono-metrics-grid">
-              <div class="chrono-metric-card" id="card-chrono-sleep" data-tooltip="Average Nightly Sleep: Your mean sleep duration over the past 30 days. Consistent 7–9 hours provides essential cellular repair and memory consolidation.">
-                <span class="chrono-val" id="chrono-sleep-avg">-</span>
-                <span class="chrono-lbl">Avg Sleep ⓘ</span>
-              </div>
-              <div class="chrono-metric-card" id="card-chrono-midpoint" data-tooltip="Weekday Sleep Midpoint: The mathematical center of your sleep cycle on weekdays (e.g. sleep 02:00 → wake 10:00 = 06:00 midpoint). Calculated via circular trigonometry across midnight.">
-                <span class="chrono-val" id="chrono-midpoint-weekday">-</span>
-                <span class="chrono-lbl">Weekday Midpoint ⓘ</span>
-              </div>
-              <div class="chrono-metric-card" id="card-chrono-jetlag" data-tooltip="Social Jetlag (±X min): The difference between your weekend and weekday sleep midpoints. Discrepancies under 60 min indicate healthy circadian alignment; >1h creates 'biological jetlag' without travel.">
-                <span class="chrono-val" id="chrono-social-jetlag">-</span>
-                <span class="chrono-lbl">Social Jetlag ⓘ</span>
-              </div>
-              <div class="chrono-metric-card" id="card-chrono-peak" data-tooltip="Peak Focus Window: The 90-minute window of the 24-hour day where you historically log the highest volume of Study, School, and Projects.">
-                <span class="chrono-val" id="chrono-peak-window">-</span>
-                <span class="chrono-lbl">Peak Focus Window ⓘ</span>
-              </div>
-            </div>
-            <!-- 24-Hour Diurnal Focus Chart -->
-            <div class="diurnal-chart-wrap">
-              <div class="diurnal-chart-header">
-                <span class="chart-subhead">24-Hour Diurnal Focus Distribution (48 Blocks)</span>
-                <span class="chart-legend">🟦 Sleep · 🟧 Deep Work (Study + Projects)</span>
-              </div>
-              <div class="diurnal-bar-container" id="diurnal-bar-container"></div>
-            </div>
-          </div>
-
           <!-- Day-of-Week Focus Rhythm -->
           <div class="stats-section" id="weekly-rhythm-section">
             <div class="section-title-row">
               <h3 class="section-title">📊 Day-of-Week Focus Rhythm</h3>
-              <span class="power-day-badge" id="rhythm-power-day">Power Day: Thursday (4.1h)</span>
+              <span class="power-day-badge" id="rhythm-power-day">Power Day: —</span>
             </div>
-            <p class="section-desc">Historical daily average study & project hours across 340+ days of tracking.</p>
+            <p class="section-desc">Average study &amp; project hours per weekday within the selected date range.</p>
             <div class="rhythm-bars-grid" id="rhythm-bars-grid">
               <!-- Rendered by JS -->
             </div>
@@ -543,6 +570,143 @@
           </div>
         </div>
       </div>
+
+      <!-- Plugin Pane: Timetable & Routine -->
+      <div class="workspace-pane" id="pane-timetable">
+        <div class="pane-subbar tt-subbar">
+          <div class="subbar-nav">
+            <span class="tt-header-badge">🗓️ Weekly Timetable &amp; Learned Routines</span>
+            <span class="tt-sub-hint">Always overwritable — write any cell on your own, or press Tab / ✓ to accept a suggestion.</span>
+          </div>
+          <div class="tt-subbar-actions">
+            <button type="button" id="tt-toggle-ics-btn" class="nav-btn small-btn">📥 Import .ics</button>
+            <button type="button" id="tt-refresh-btn" class="nav-btn small-btn">↻ Refresh</button>
+          </div>
+        </div>
+
+        <div class="tt-workspace-scroll">
+          <!-- Quick Add Event Card -->
+          <div class="tt-card tt-add-card">
+            <div class="tt-add-row">
+              <div class="tt-field tt-field-title">
+                <label for="tt-event-title">Activity / #tag</label>
+                <input type="text" id="tt-event-title" placeholder="e.g. #sleep, Lunch #meal, CS101 #school" autocomplete="off">
+              </div>
+              <div class="tt-field tt-field-time">
+                <label for="tt-event-start">Start</label>
+                <select id="tt-event-start"></select>
+              </div>
+              <div class="tt-field tt-field-time">
+                <label for="tt-event-end">End</label>
+                <select id="tt-event-end"></select>
+              </div>
+              <div class="tt-field tt-field-submit">
+                <button type="button" id="tt-add-event-btn" class="btn-primary-action small-btn">+ Add Event</button>
+              </div>
+            </div>
+            <div class="tt-days-row">
+              <div class="tt-day-pills" id="tt-day-pills">
+                <button type="button" class="tt-day-pill active" data-day="Monday">Mon</button>
+                <button type="button" class="tt-day-pill active" data-day="Tuesday">Tue</button>
+                <button type="button" class="tt-day-pill active" data-day="Wednesday">Wed</button>
+                <button type="button" class="tt-day-pill active" data-day="Thursday">Thu</button>
+                <button type="button" class="tt-day-pill active" data-day="Friday">Fri</button>
+                <button type="button" class="tt-day-pill" data-day="Saturday">Sat</button>
+                <button type="button" class="tt-day-pill" data-day="Sunday">Sun</button>
+              </div>
+              <div class="tt-day-presets">
+                <button type="button" class="tt-preset-btn" data-preset="everyday">Every Day</button>
+                <button type="button" class="tt-preset-btn" data-preset="weekdays">Weekdays</button>
+                <button type="button" class="tt-preset-btn" data-preset="weekends">Weekends</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible .ics Import Drawer -->
+          <div id="tt-ics-drawer" class="tt-card tt-ics-drawer hidden">
+            <div class="tt-section-title">📥 Import .ics Calendar</div>
+            <div class="tt-ics-row">
+              <input type="text" id="tt-ics-url" placeholder="https://calendar.google.com/.../basic.ics">
+              <input type="text" id="tt-ics-tag" placeholder="#study" value="#study" style="max-width: 120px;">
+              <label class="tt-file-label">
+                <input type="file" id="tt-ics-file" accept=".ics" style="display:none;">
+                <span class="nav-btn small-btn">Choose .ics File</span>
+              </label>
+              <button type="button" id="tt-ics-import-btn" class="btn-primary-action small-btn">Import</button>
+            </div>
+          </div>
+
+          <!-- All Events at Once (7-Day Week-at-a-Glance Board) -->
+          <div class="tt-card">
+            <div class="tt-section-header">
+              <div class="tt-section-title">📋 All Scheduled Events (Week at a Glance)</div>
+              <span id="tt-events-count" class="tt-count-badge">0 events</span>
+            </div>
+            <div id="tt-week-board" class="tt-week-board">
+              <div class="loading-placeholder">Loading timetable...</div>
+            </div>
+          </div>
+
+          <!-- Auto-Learned Routines & Suppressed Suggestions -->
+          <div class="tt-bottom-grid">
+            <div class="tt-card">
+              <div class="tt-section-header">
+                <div class="tt-section-title">🧠 Auto-Learned Routines</div>
+                <span id="tt-auto-count" class="tt-count-badge">0 detected</span>
+              </div>
+              <p class="tt-section-desc">Detected from your past logs at the same weekday &amp; time. Rewriting a suggestion in the grid automatically suppresses it.</p>
+              <div id="tt-auto-list" class="tt-list-container"></div>
+            </div>
+
+            <div class="tt-card">
+              <div class="tt-section-header">
+                <div class="tt-section-title">🚫 Suppressed (Punished) Suggestions</div>
+                <span id="tt-punished-count" class="tt-count-badge">0 suppressed</span>
+              </div>
+              <p class="tt-section-desc">Suggestions you rewrote or dismissed won't appear again unless restored here.</p>
+              <div id="tt-punished-list" class="tt-list-container"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plugin Pane: Academic & Coursework Hub -->
+      <div class="workspace-pane" id="pane-academics">
+        <div class="pane-subbar">
+          <div class="subbar-nav">
+            <span class="tt-header-badge">🎓 Academic &amp; Coursework Hub</span>
+          </div>
+          <div class="subbar-tools">
+            <button id="btn-edit-course-targets" class="tool-btn small-btn" title="Edit Weekly Target Hours per course">⚙️ Set Targets</button>
+          </div>
+        </div>
+        <div class="tt-workspace-scroll">
+          <div class="stats-section" id="course-pacing-section">
+            <div class="section-title-row">
+              <h3 class="section-title">🎯 Coursework &amp; Goal Pacing (This Week)</h3>
+            </div>
+            <div class="course-pacing-list" id="course-pacing-list">
+              <div class="loading-placeholder">Loading course pacing...</div>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="section-title-row">
+              <h3 class="section-title">🏫 Register Semester Course Tags</h3>
+            </div>
+            <p class="section-desc">Batch-register course codes (comma or space separated) so they automatically classify under School or Study.</p>
+            <div class="acad-batch-row">
+              <input type="text" id="acad-batch-tags" placeholder="e.g. #cs101, #math201, #phys101" autocomplete="off">
+              <select id="acad-batch-category">
+                <option value="2">2: School (Classes)</option>
+                <option value="1">1: Study (Coursework)</option>
+              </select>
+              <button type="button" id="acad-batch-submit" class="btn-primary-action small-btn">Register Courses</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
     </section>
   </main>
 
@@ -570,7 +734,7 @@
           <form id="analytics-form" class="analytics-filters">
             <div class="filter-group">
               <label for="filter-tag">Tag</label>
-              <input type="text" id="filter-tag" placeholder="e.g. csd1001, math, gym" autocomplete="off">
+              <input type="text" id="filter-tag" placeholder="e.g. work, math, gym" autocomplete="off">
             </div>
             <div class="filter-group">
               <label for="filter-category">Category</label>
@@ -628,14 +792,14 @@
               </div>
               <div class="form-group">
                 <label for="fr-replace-input">Replace With:</label>
-                <input type="text" id="fr-replace-input" placeholder="e.g. #csd1001 or study" autocomplete="off">
+                <input type="text" id="fr-replace-input" placeholder="e.g. #reading or study" autocomplete="off">
               </div>
             </div>
 
             <div class="fr-options-row">
               <label class="fr-option">
                 <input type="checkbox" id="fr-whole-word" checked>
-                <span>Whole tag / word only (prevents #cs replacing inside #csd1001)</span>
+                <span>Whole tag / word only (prevents #cs replacing inside #cs101)</span>
               </label>
               <label class="fr-option">
                 <input type="checkbox" id="fr-case-sensitive">
@@ -815,10 +979,26 @@
       <div class="modal-body tag-directory-body">
         <div class="tag-directory-search-bar">
           <span class="search-icon">🔍</span>
-          <input type="text" id="tag-directory-search-input" placeholder="Search tags or categories (e.g. #csd1001, study, gym)..." autocomplete="off">
+          <input type="text" id="tag-directory-search-input" placeholder="Search tags or categories (e.g. #work, study, gym)..." autocomplete="off">
           <button id="btn-clear-tag-search" class="clear-search-btn hidden">&times;</button>
           <button id="btn-open-tag-editor" class="tool-btn add-tag-btn" title="Add a custom tag or reassign an existing tag">✏️ + Edit Tag</button>
-          <button id="btn-open-tag-batch" class="tool-btn add-tag-btn" title="Add multiple course tags at once">⚡ + Batch Add</button>
+          <button id="btn-open-tag-batch" class="tool-btn add-tag-btn" title="Add multiple tags at once">⚡ + Batch Add</button>
+          <button id="btn-manage-categories" class="tool-btn add-tag-btn" title="Add, rename, or recolor categories">🏷️ Categories</button>
+        </div>
+
+        <!-- Inline Custom Category Manager Panel -->
+        <div id="category-manager-panel" class="tag-editor-panel hidden">
+          <div class="tag-editor-header">
+            <h4>🏷️ Manage Categories</h4>
+            <button id="btn-close-category-manager" class="modal-close-btn">&times;</button>
+          </div>
+          <div class="cat-manager-add-row">
+            <input type="text" id="cat-mgr-emoji" value="🏷️" maxlength="4" style="width:46px; text-align:center;" title="Emoji">
+            <input type="text" id="cat-mgr-name" placeholder="New category name (e.g. Research)" autocomplete="off">
+            <input type="color" id="cat-mgr-color" value="#7aa2f7" title="Category color">
+            <button type="button" id="btn-cat-mgr-add" class="btn-primary-action small-btn">+ Add Category</button>
+          </div>
+          <div id="cat-mgr-list" class="cat-mgr-list"></div>
         </div>
 
         <!-- Inline Tag Editor Panel -->
@@ -876,7 +1056,7 @@
           <div class="tag-editor-form">
             <div class="form-group">
               <label for="tag-batch-input">Enter tags (comma, space, or newline separated):</label>
-              <textarea id="tag-batch-input" rows="3" class="form-textarea" placeholder="e.g. #csd1001, #sns1001, #ece1001, #phy1011, #soe4801, #mat1003"></textarea>
+              <textarea id="tag-batch-input" rows="3" class="form-textarea" placeholder="e.g. #cs101, #math201, #reading, #work"></textarea>
             </div>
             <div class="form-row-grid">
               <div class="form-group">
@@ -928,6 +1108,11 @@
       <div class="modal-body">
         <div id="course-targets-form" class="course-targets-form">
           <!-- Form fields generated by JS -->
+        </div>
+        <div class="course-add-row">
+          <input type="text" id="new-course-tag" placeholder="Add course tag (e.g. #cs101)" autocomplete="off">
+          <input type="number" id="new-course-hours" step="0.5" min="0.5" max="60" value="5" title="Weekly target hours">
+          <button type="button" id="btn-add-course-target" class="tool-btn small-btn">+ Add</button>
         </div>
         <div class="timetable-actions">
           <button id="btn-save-course-targets" class="btn-primary-action">Save Target Hours</button>
@@ -1022,6 +1207,16 @@
                   <option value="catppuccin">Catppuccin Mocha</option>
                 </select>
               </div>
+              <div class="settings-row" style="margin-top: 10px;">
+                <label for="settings-heatmap-date-format" class="settings-label">Heatmap Date Format</label>
+                <select id="settings-heatmap-date-format" class="theme-select settings-select">
+                  <option value="iso_day">2026-12-03 Thu (Full ISO + Day)</option>
+                  <option value="short_md">12/03 Thu (Compact Month/Day)</option>
+                  <option value="day_mon">03 Dec (Day Month)</option>
+                  <option value="weekday_d">Thu 03 (Weekday + Day)</option>
+                  <option value="iso">2026-12-03 (ISO Only)</option>
+                </select>
+              </div>
             </div>
 
             <!-- Frosted Glass Wallpaper System -->
@@ -1067,8 +1262,16 @@
           <!-- Pane 2: Extensions & Plugins -->
           <div class="settings-pane" id="tab-plugins">
             <div class="settings-section">
-              <h4>🧩 Modular Extensions & Plugins</h4>
-              <p class="settings-desc">Enable or configure first-party modules and private extensions placed in <code>plugins/</code>.</p>
+              <div class="plugins-pane-header">
+                <div>
+                  <h4>Installed plugins</h4>
+                  <p class="settings-desc">Enable or configure modules in <code>plugins/</code>.</p>
+                </div>
+              </div>
+              <div class="plugins-search-wrap">
+                <span class="plugins-search-icon">🔍</span>
+                <input type="text" id="plugins-search-input" placeholder="Search installed plugins..." autocomplete="off">
+              </div>
               
               <div id="settings-plugins-list" class="settings-plugins-container">
                 <p class="empty-state-text" style="color:var(--text-muted); font-size:12px;">Loading installed plugins...</p>
@@ -1133,9 +1336,19 @@
                 <a id="btn-export-backup" href="/api/export/backup" download class="tool-btn small-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
                   <span>📥</span> Download Full CSV Backup
                 </a>
+                <button type="button" id="btn-import-backup" class="tool-btn small-btn">
+                  <span>📤</span> Import / Restore CSV
+                </button>
+                <input type="file" id="import-backup-file" accept=".csv" style="display:none;">
                 <a href="/api/plugins/backup/download" download class="tool-btn small-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
                   <span>📦</span> Download .ZIP Snapshot
                 </a>
+                <button type="button" id="btn-reset-sample-data" class="tool-btn small-btn danger-outline-btn">
+                  <span>🧹</span> Clear Sample Data / Start Fresh
+                </button>
+                <button type="button" id="btn-copy-diagnostics" class="tool-btn small-btn">
+                  <span>📋</span> Copy Diagnostic Report
+                </button>
               </div>
             </div>
           </div>
@@ -1225,6 +1438,21 @@
     </div>
   </div>
 
-  <script src="/static/script.js?v=5.6"></script>
+  <!-- Command Palette (Ctrl+K / Cmd+K) -->
+  <div id="cmd-palette-modal" class="cmd-palette-backdrop hidden" role="dialog" aria-label="Command Palette">
+    <div class="cmd-palette-card">
+      <div class="cmd-palette-input-wrap">
+        <span class="cmd-palette-prompt">⌘</span>
+        <input type="text" id="cmd-palette-input" placeholder="Type a command, pane, date action, or theme..." autocomplete="off" spellcheck="false">
+        <kbd class="cmd-palette-esc">ESC</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list"></div>
+    </div>
+  </div>
+
+  <script src="/static/dock.js?v=1.2"></script>
+  <script src="/static/timetable.js?v=1.0"></script>
+  <script src="/static/palette.js?v=1.0"></script>
+  <script src="/static/script.js?v=6.0"></script>
 </body>
 </html>

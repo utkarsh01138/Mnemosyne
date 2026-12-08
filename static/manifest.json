@@ -1,6 +1,6 @@
 {
-  "name": "Mnemosyne v2",
-  "short_name": "Mnemosyne",
+  "name": "Nemo · Project Mnemosyne",
+  "short_name": "Nemo",
   "description": "Personal 48-Block Longitudinal Behavioral Time Tracking Engine",
   "start_url": "/",
   "display": "standalone",
