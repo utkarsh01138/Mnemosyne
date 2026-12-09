@@ -1,14 +1,14 @@
-# Project Mnemosyne v2
+# Nemo · Project Mnemosyne (`v2.7.0`)
 
 > *“Mnemosyne — The Greek goddess of memory, fitting for a system designed to maintain longitudinal memory of personal behavior over time.”*
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-31%20Passed-success)](test_app.py)
+[![Tests](https://img.shields.io/badge/Tests-36%20Passed-success)](test_app.py)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-purple)](data/)
 
-**Project Mnemosyne v2** is a unified, high-speed, local personal time-tracking web application designed to sustainably track 100% of daily time. It eliminates the computational latency of cloud spreadsheets through local storage, atomic CSV upserts, an automated background Git synchronization engine, and programmatic Seaborn heatmaps with customizable palettes.
+**Nemo** (**Project Mnemosyne**) is a high-speed, local-first personal time-tracking desktop and web application designed to sustainably track 100% of daily time across 48 thirty-minute blocks. It pairs atomic flat-file CSV storage with a **3-Zone Split-Dock** workspace, a **VS Code-style Command Palette (`Ctrl+K`)**, **Custom Categories**, a **7-Plugin Architecture**, and programmatic **Seaborn Heatmaps**.
 
 ---
 
@@ -157,7 +157,28 @@ When viewing the Heatmap pane, an additional **Heatmap Palette Picker** appears 
 - **⌨️ Vim Modal Navigation (`Alt+V`):** Power-user modal keyboard flow with `NORMAL`, `INSERT`, and `VISUAL` modes, supporting `j`/`k`, `h`/`l`, `V`, `yy` (yank), `p` (paste), `x`/`dd` (delete), and `:w` (git sync).
 - **🔄 Decoupled Git Auto-Push with Deadlock Protection:** Background worker targets your private `data/` repository independently from the application code. Features non-blocking 5s debounce, automatic terminal prompt suppression (`GIT_TERMINAL_PROMPT=0`), a strict 30s timeout guard to prevent background push deadlocks, and graceful push skipping if no remote `origin` is configured.
 - **🖥️ Compact Hover-Expanding Header & Layout Stability:** Header control buttons collapse into sleek glassmorphic icons that expand smoothly on desktop hover to maximize screen real estate, paired with strict 7-column headline grid alignment in the Weekly Matrix.
-- **🚀 Advanced CLI Controls & Global Symlink Support:** First-class launcher commands with `./run.sh status`, `./run.sh stop`, automatic browser tab launch (`-o` / `--open`), smart venv detection (`venv` / `.venv`), and full symlink awareness (`readlink -f`) allowing global CLI aliases (e.g. `~/.local/bin/mnemosyne`).
+- **🚀 Advanced CLI Controls & Global Symlink Support:** First-class launcher commands with `./run.sh desktop`, `./run.sh status`, `./run.sh stop`, automatic browser tab launch (`-o` / `--open`), smart venv detection (`venv` / `.venv`), and full symlink awareness (`readlink -f`).
+
+### 3. Modular Workspace, Split-Dock, Command Palette & 7-Plugin System
+- **🧭 3-Zone Split-Dock (`static/dock.js`):** Collapsible left/right sidebars and drag-and-drop pane tabs (Weekly Matrix, Heatmap, Last Week, Breakdown, Month, YAAG, Sleep Lab, Timetable) with persistent layout state.
+- **⌘ Command Palette (`Ctrl+K` / `static/palette.js`):** Instant fuzzy-search palette for jumping to dates (`Today`, `Now`), switching panes, changing themes, opening Tag Directory/Settings, and triggering plugin actions.
+- **🎨 Custom & Editable Categories (`data/categories.json`):** Add, rename, recolor, and assign emojis to custom categories (`code >= 10`) in **Tag Directory → Manage Categories**; `HeatmapGenerator` dynamically renders custom category colors.
+- **🧹 Clean Slate Sample Data Reset:** First-run launches seed 30 days of sample student data (`is_sample_data: true`) with a dismissible top banner. Click **Clear Sample Data & Start Fresh** (or use **Settings → Data Management**) to archive a backup to `data/backups/` and start fresh while keeping starter tags.
+- **🧩 7-Plugin Modular Architecture (`plugins/`):**
+  1. `academic_hub` — Coursework pacing targets and university course tracking.
+  2. `timetable_sync` — Recurring class schedule templates, `.ics` calendar import, and ghost infill.
+  3. `calendar_horizons` — Month and Year-at-a-Glance (YAAG) calendar views.
+  4. `circadian_sleep` — Sleep Regularity Index (SRI), circular sleep midpoint, and chronotype lab.
+  5. `tag_macros` — Shorthand text expansion and deterministic auto-tagging rules.
+  6. `obsidian_sync` — Direct daily journal export (`07_Journals/*.md`) and habit checkoff.
+  7. `gdrive_backup` — Timestamped zip snapshots to local mirror folders or Google Drive.
+
+### 4. 1-Page Visual Quickstart
+1. **Launch & Explore:** Open Nemo (desktop app or `http://localhost:8050`). Browse the pre-seeded 30-day sample schedule, heatmap, and analytics tabs.
+2. **Log Time in 30-Min Blocks:** Click or drag across blocks in the **Daily Timeline** or **Weekly Matrix** and type naturally with `#tags` (e.g., `Compiler lab #csd1001 #study`). Press `Ctrl+K` anytime for quick navigation.
+3. **Customize Categories & Plugins:** Open **Tag Directory → Manage Categories** to create custom categories, and open **Settings (⚙️)** to enable/configure any of the 7 plugins or import/export CSV backups.
+4. **Start Fresh:** When ready to track your own life, click **Clear Sample Data & Start Fresh** in the top banner (a pre-reset backup is saved automatically).
+5. **Generate Screenshots (Optional):** Run `python scripts/capture_screenshots.py` while the server is running to capture clean UI screenshots into `docs/screenshots/`.
 
 ---
 
@@ -189,56 +210,82 @@ Press `?` anywhere in the app to view the interactive shortcuts cheat-sheet and 
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, chronobiology, settings API
+├── app.py                      # FastAPI core, DataEngine, atomic upsert, analytics, categories & diagnostics API
+├── desktop.py                  # Zero-terminal native desktop window wrapper (pywebview + in-process Uvicorn)
+├── mnemosyne.spec              # PyInstaller --onedir build spec (Windows, macOS, Linux)
 ├── setup.py                    # Interactive setup & plugin manager (python setup.py / ./run.sh setup)
-├── run.py                      # Multi-platform launcher (-o/--open browser, port/host bindings, auto-reload)
+├── run.py                      # Multi-platform launcher (--desktop, -o/--open, port/host bindings, --reload)
 ├── run.bat                     # Windows Explorer one-click launcher
-├── run.sh                      # Linux / macOS launcher with status/stop/setup subcommands & symlink awareness
-├── requirements.txt            # Python dependencies (FastAPI, Seaborn, Pandas, etc.)
-├── test_app.py                 # Automated unit test suite (31 tests covering API & data engine)
-├── ARCHITECTURE.md             # Canonical codebase architecture & contributor map
-├── README.md                   # User guide & documentation
-├── LICENSE                     # MIT License
-├── .github/workflows/test.yml  # Multi-OS matrix CI/CD (Ubuntu, Windows, macOS)
+├── run_silent.vbs              # Windows zero-terminal silent launcher (pythonw.exe run.py --desktop)
+├── run.sh                      # Linux / macOS launcher (desktop, status, stop, setup subcommands)
+├── requirements.txt            # Core server Python dependencies
+├── requirements-desktop.txt    # Desktop & packaging dependencies (pywebview, pyinstaller)
+├── test_app.py                 # Automated unit test suite (36 tests covering API, plugins & Phase 4/5)
+├── scripts/
+│   └── capture_screenshots.py  # Automated Playwright screenshot generator for docs/screenshots/
+├── .github/workflows/
+│   ├── test.yml                # Multi-OS matrix CI tests (Ubuntu, Windows, macOS)
+│   └── release.yml             # Automated PyInstaller desktop release builds on v* tags
 │
-├── plugins/                    # Modular feature plugins & private local extensions
+├── plugins/                    # 7-Plugin modular architecture
 │   ├── base.py                 # BasePlugin abstract class & lifecycle interface
 │   ├── manager.py              # PluginManager discovery, registration, toggle & settings engine
-│   ├── README.md               # Plugin developer guide & personal extensions documentation
-│   └── obsidian_sync/          # Flagship modular plugin: Obsidian daily note & checklist sync
-│       ├── manifest.json       # Metadata & settings schema
-│       └── plugin.py           # Registration hook, 07_Journals sync, and route definitions
+│   ├── academic_hub/           # Coursework pacing & target allocations
+│   ├── calendar_horizons/      # Month & Year-at-a-Glance (YAAG) calendar views
+│   ├── circadian_sleep/        # Sleep Regularity Index & chronobiology lab
+│   ├── gdrive_backup/          # Zip snapshots & local/Google Drive backup
+│   ├── obsidian_sync/          # Obsidian daily note & checklist sync
+│   ├── tag_macros/             # Shorthand expansion & auto-tagging rules
+│   └── timetable_sync/         # Recurring timetable, .ics import & ghost infill
 │
 ├── defaults/                   # [COMMITTED] Seed templates & 30-day realistic sample data
-│   ├── time_logs.sample.csv    # 30-day student sample schedule (1,440 blocks)
+│   ├── categories.sample.json  # Default category metadata (-2..9)
+│   ├── time_logs.sample.csv    # 30-day student sample schedule
 │   ├── headlines.sample.json   # Narrative sample micro-logs
-│   ├── tags_default.json       # Starter tag mappings (#csd1001, #mat1003, #coding, etc.)
-│   ├── timetable_template.sample.json # Weekly course timetable template
-│   ├── course_targets.sample.json     # Course pacing target hours
+│   ├── tags_default.json       # Starter tag mappings
+│   ├── timetable_template.sample.json
+│   ├── course_targets.sample.json
 │   └── config.sample.json      # Default settings template
 │
-├── data/                       # [GITIGNORED] Local isolated private user database
+├── data/                       # [GITIGNORED / AppData in frozen builds] Private user database
 │   ├── time_logs.csv           # Active user 48-block longitudinal time logs
+│   ├── categories.json         # Active user canonical & custom categories
 │   ├── headlines.json          # Active user daily headlines
 │   ├── tags_custom.json        # Active user custom tag mappings
 │   ├── timetable_template.json # Active user class schedule
 │   ├── course_targets.json     # Active user semester targets
-│   └── config.json             # Active user settings & local Obsidian vault path
+│   ├── config.json             # Active user settings & plugin toggles
+│   ├── heatmap.png             # Generated longitudinal Seaborn heatmap cache
+│   └── backups/                # Automatic pre-reset and pre-import CSV backups
 │
 └── static/                     # Frontend web application assets (PWA enabled)
-    ├── index.html              # Tokyo Night Dark responsive interface & modals
-    ├── style.css               # Styling, glassmorphic tokens, and responsive breakpoints
-    ├── script.js               # Frontend controller, drag selection, autocomplete, Vim, tooltips, settings
+    ├── index.html              # Responsive interface, 3-zone dock & modals
+    ├── style.css               # Styling, 6 themes, glassmorphic tokens
+    ├── script.js               # Core frontend controller, drag selection, autocomplete, Vim, settings
+    ├── dock.js                 # 3-Zone Split-Dock & collapsible sidebar manager
+    ├── palette.js              # Command Palette (Ctrl+K) engine
+    ├── timetable.js            # Timetable builder & .ics import UI
     ├── sw.js                   # Service Worker providing PWA offline asset caching
-    ├── manifest.json           # Web App Manifest for mobile installation
-    └── heatmap.png             # Programmatically generated longitudinal Seaborn heatmap cache
+    └── manifest.json           # Web App Manifest for mobile installation
 ```
 
 ---
 
 ## 🚀 Getting Started
 
-### 1. Requirements & Setup
+### Option A (Recommended): Zero-Terminal Desktop App (Windows, macOS, Linux)
+
+No Python, terminal, or `git clone` required:
+
+1. Download the latest archive for your OS from **GitHub Releases**:
+   - **Windows:** `Mnemosyne-Windows-x64.zip` — extract and double-click `Mnemosyne.exe`
+   - **macOS:** `Mnemosyne-macOS.zip` — extract and open `Mnemosyne.app`
+   - **Linux:** `Mnemosyne-Linux-x64.tar.gz` — extract and run `./Mnemosyne/Mnemosyne`
+2. Your personal logs, categories, and settings are stored safely in your OS user data directory (`%LOCALAPPDATA%\Mnemosyne\data`, `~/Library/Application Support/Mnemosyne/data`, or `~/.local/share/mnemosyne/data`), so upgrading the app never overwrites your data.
+
+### Option B: Developer Setup (`git clone`)
+
+#### 1. Requirements & Setup
 
 Ensure Python 3.10+ and Git are installed on your system.
 
@@ -252,28 +299,29 @@ python -m venv .venv
 
 # On Windows:
 .\.venv\Scripts\pip install -r requirements.txt
+# Optional native desktop window support:
+.\.venv\Scripts\pip install -r requirements-desktop.txt
 
 # On Linux / macOS:
 source .venv/bin/activate
 pip install -r requirements.txt
+# Optional native desktop window support:
+pip install -r requirements-desktop.txt
 ```
 
-### 2. Running the Server
-
-#### Option A: One-Click & Shell Control
-- **Windows:** Double-click `run.bat` in Windows Explorer.
-- **Linux / macOS:** 
+#### 2. Running the App
+- **Windows (Silent / No Terminal):** Double-click `run_silent.vbs` (launches native desktop window if `pywebview` is installed, else opens browser) or `run.bat`.
+- **Linux / macOS:**
   ```bash
-  # Start the server (auto-detects venv/ or .venv/)
+  # Launch native desktop window (falls back to browser if pywebview is not installed)
+  ./run.sh desktop
+
+  # Start web server
   ./run.sh
 
-  # Check server state and port
+  # Check status / stop / interactive setup
   ./run.sh status
-
-  # Stop running server instance
   ./run.sh stop
-
-  # Interactive setup & plugin manager
   ./run.sh setup
   ```
 

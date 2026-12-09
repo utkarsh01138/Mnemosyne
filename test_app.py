@@ -461,10 +461,10 @@ class TestMnemosyne(unittest.TestCase):
         res = client.get("/api/system/releases")
         self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertEqual(data["current_version"], "2.4")
-        self.assertEqual(data["current_codename"], "Calliope")
-        self.assertEqual(data["current_sub_codename"], "Vega")
-        self.assertTrue(len(data["releases"]) >= 5)
+        self.assertEqual(data["current_version"], "2.7.0")
+        self.assertEqual(data["current_codename"], "Erato")
+        self.assertEqual(data["current_sub_codename"], "Nemo")
+        self.assertTrue(len(data["releases"]) >= 8)
 
     def test_settings_endpoints(self):
         # 1. Test GET /api/settings
@@ -542,11 +542,27 @@ class TestMnemosyne(unittest.TestCase):
         res = client.get("/api/system/diagnostics")
         self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertEqual(data["app_version"], "2.6.0")
+        self.assertEqual(data["app_version"], "2.7.0")
         self.assertIn("os", data)
         self.assertIn("python_version", data)
         self.assertIn("data_files", data)
         self.assertIn("active_plugins", data)
+
+    def test_frozen_path_resolution_and_heatmap_location(self):
+        from unittest.mock import patch
+        from app import DATA_DIR, HEATMAP_PATH, STATIC_DIR, get_bundle_dir, get_default_data_dir
+
+        self.assertEqual(os.path.dirname(HEATMAP_PATH), DATA_DIR)
+        self.assertNotEqual(os.path.dirname(HEATMAP_PATH), STATIC_DIR)
+
+        with patch.object(sys, "frozen", True, create=True), patch.object(sys, "_MEIPASS", "/tmp/meipass_test", create=True):
+            self.assertEqual(get_bundle_dir(), "/tmp/meipass_test")
+            with patch.dict(os.environ, {"MNEMOSYNE_DATA_DIR": "/tmp/custom_mnemo_data"}, clear=False):
+                self.assertEqual(get_default_data_dir("/tmp/meipass_test"), "/tmp/custom_mnemo_data")
+
+        hm_static = client.get("/static/heatmap.png")
+        self.assertEqual(hm_static.status_code, 200)
+        self.assertEqual(hm_static.headers.get("content-type"), "image/png")
 
     def test_reset_empty_db_and_import_backup(self):
         from app import (

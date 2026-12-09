@@ -4642,6 +4642,19 @@
 
   function initReleaseNotesAndAbout() {
     if (btnOpenAbout) {
+      fetch('/api/system/releases')
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.current_version) {
+            const label = data.current_codename
+              ? `v${data.current_version} ${data.current_codename}`
+              : `v${data.current_version}`;
+            btnOpenAbout.textContent = label;
+            btnOpenAbout.title = `About Nemo & Project Mnemosyne Release Lore: ${label}`;
+          }
+        })
+        .catch(() => {});
+
       btnOpenAbout.addEventListener('click', async () => {
         if (aboutModal) aboutModal.classList.remove('hidden');
         await loadReleaseNotes();

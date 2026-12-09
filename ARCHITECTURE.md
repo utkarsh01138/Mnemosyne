@@ -80,60 +80,78 @@ flowchart TD
 
 ```
 Mnemosyne/
-├── app.py                      # FastAPI core, DataEngine, atomic upsert, Git worker, analytics & API endpoints
+├── app.py                      # FastAPI core, DataEngine, atomic upsert, analytics, categories & diagnostics API
+├── desktop.py                  # Zero-terminal native desktop window wrapper (pywebview + in-process Uvicorn)
+├── mnemosyne.spec              # PyInstaller --onedir build spec (Windows, macOS, Linux)
 ├── setup.py                    # Interactive CLI installer & plugin selector (python setup.py / ./run.sh setup)
-├── run.py                      # Multi-platform launcher with -o/--open, port/host bindings, and auto-reload
+├── run.py                      # Multi-platform launcher (--desktop, -o/--open, port/host bindings, --reload)
 ├── run.bat                     # Windows Explorer one-click launcher
-├── run.sh                      # Linux / macOS launcher with status/stop/setup subcommands & symlink awareness
+├── run_silent.vbs              # Windows zero-terminal silent launcher (pythonw.exe run.py --desktop)
+├── run.sh                      # Linux / macOS launcher (desktop, status, stop, setup subcommands)
 ├── migrate.py                  # One-off data migration utility from legacy wide Sheets CSV format
-├── requirements.txt            # Python dependencies (FastAPI, Uvicorn, Pandas, Seaborn, Matplotlib, etc.)
-├── test_app.py                 # Automated test suite (31 unit tests covering API contracts & data engine)
+├── requirements.txt            # Core Python dependencies (FastAPI, Uvicorn, Pandas, Seaborn, Matplotlib, etc.)
+├── requirements-desktop.txt    # Desktop & packaging dependencies (pywebview, pyinstaller)
+├── test_app.py                 # Automated test suite (36 unit tests covering API, plugins & Phase 4/5)
 ├── ARCHITECTURE.md             # This document — the architectural reference manual
-├── README.md                   # User-facing manual, screenshots, installation, and release history
+├── README.md                   # User-facing manual, quickstart, installation, and release history
 │
-├── plugins/                    # Modular feature plugins & private local extensions
+├── plugins/                    # 7-Plugin modular architecture & private local extensions
 │   ├── base.py                 # BasePlugin abstract class & lifecycle interface
 │   ├── manager.py              # PluginManager discovery, registration, toggle & settings engine
 │   ├── README.md               # Plugin authoring guide & personal extensions documentation
+│   ├── academic_hub/           # Coursework pacing & target allocations
+│   ├── calendar_horizons/      # Month & Year-at-a-Glance (YAAG) calendar views
+│   ├── circadian_sleep/        # Sleep Regularity Index (SRI) & chronotype lab
+│   ├── gdrive_backup/          # Cloud & Local Backup (zip snapshots & local/GDrive mirror)
+│   ├── git_sync/               # Git Repository Auto-Sync (debounced data/ push)
 │   ├── obsidian_sync/          # Obsidian daily note & checklist sync
-│   │   ├── manifest.json       # Metadata & settings schema
-│   │   └── plugin.py           # Registration hook, 07_Journals sync, and route definitions
-│   ├── git_sync/               # Git Repository Auto-Sync
-│   │   ├── manifest.json       # Settings schema (remote, branch, debounce_seconds, auto_push)
-│   │   └── plugin.py           # Subprocess runner with timeout & cross-platform safety
-│   ├── timetable_sync/         # Universal Timetable & Calendar Ingestion (.ics)
-│   │   ├── manifest.json       # Settings schema (ics_url, ics_file_path, default_tag, sync_mode)
-│   │   └── plugin.py           # RFC 5545 iCalendar parser, 48-block mapper & template updater
-│   └── gdrive_backup/          # Cloud & Local Backup
-│       ├── manifest.json       # Settings schema (backup_mode, local_folder_path, retention_count)
-│       └── plugin.py           # Atomic zip snapshot builder, local folder mirror & GDrive uploader
+│   ├── tag_macros/             # Shorthand text expansion & deterministic auto-tagging
+│   └── timetable_sync/         # Universal Timetable & Calendar Ingestion (.ics)
 │
 ├── defaults/                   # [COMMITTED] Cold-start seed templates & realistic sample student data
+│   ├── categories.sample.json  # Default category metadata (-2..9)
 │   ├── time_logs.sample.csv    # 30-day realistic sample student log (1,440 blocks)
 │   ├── headlines.sample.json   # 30-day narrative daily headlines
-│   ├── tags_default.json       # Starter hashtags & categories (#csd1001, #mat1003, #coding, etc.)
+│   ├── tags_default.json       # Starter hashtags & categories
 │   ├── timetable_template.sample.json # Weekly course timetable template
 │   ├── course_targets.sample.json     # Pacing targets (hours/week)
-│   └── config.sample.json      # Default settings {"obsidian_vault_dir": "", "obsidian_sync_enabled": false}
+│   └── config.sample.json      # Default settings template
 │
-├── data/                       # [GITIGNORED] Local isolated runtime database (never committed to git)
+├── data/                       # [GITIGNORED / OS AppData in frozen builds] Private runtime database
 │   ├── time_logs.csv           # Active user longitudinal dataset (flat 6-column schema, atomic writes)
+│   ├── categories.json         # Active user canonical & custom categories
 │   ├── headlines.json          # Active user daily narrative headlines
 │   ├── tags_custom.json        # Active user custom hashtag mappings
 │   ├── timetable_template.json # Active user weekly timetable schedule
 │   ├── course_targets.json     # Active user semester coursework targets
-│   └── config.json             # Active user settings & local Obsidian vault path
+│   ├── config.json             # Active user settings & plugin toggles
+│   ├── heatmap.png             # Programmatically generated longitudinal Seaborn heatmap cache
+│   └── backups/                # Pre-reset and pre-import CSV backups
 │
 └── static/                     # Frontend web application assets (PWA enabled)
-    ├── index.html              # Semantic HTML5 DOM: 4 workspace panes, modals, and header controls
+    ├── index.html              # Semantic HTML5 DOM: 3-zone dock, workspace panes, modals & header controls
     ├── style.css               # Tokyo Night Dark tokens, 6 themes, glassmorphism, responsive rules
     ├── script.js               # ES6+ frontend controller, state machine, Vim engine, tooltips, settings
+    ├── dock.js                 # 3-Zone Split-Dock & collapsible sidebar layout controller
+    ├── palette.js              # Command Palette (Ctrl+K) fuzzy search & action registry
+    ├── timetable.js            # Timetable template builder & .ics import controller
     ├── sw.js                   # Service Worker providing PWA offline asset caching
     ├── manifest.json           # Web App Manifest for mobile installation on Android / iOS
     ├── icon-192.png            # Application launcher icon (standard)
-    ├── icon-512.png            # Application launcher icon (high-resolution)
-    └── heatmap.png             # Programmatically generated longitudinal Seaborn heatmap cache
+    └── icon-512.png            # Application launcher icon (high-resolution)
 ```
+
+### Frozen-Mode Path Resolution (`app.py` & `desktop.py`)
+When packaged with PyInstaller (`mnemosyne.spec`, `--onedir`), `app.py` separates read-only bundled assets from persistent writable user data:
+- **`BUNDLE_DIR` (`get_bundle_dir()`):** Resolves to `sys._MEIPASS` when `getattr(sys, "frozen", False)` is true, or the repository root in dev mode. Serves `static/`, `defaults/`, and `plugins/`.
+- **`DATA_DIR` (`get_default_data_dir()`):** Resolves in priority order:
+  1. `MNEMOSYNE_DATA_DIR` environment variable (if set).
+  2. `BUNDLE_DIR/data` when running from source (dev mode).
+  3. Standard OS AppData directories when frozen:
+     - Windows: `%LOCALAPPDATA%\Mnemosyne\data`
+     - macOS: `~/Library/Application Support/Mnemosyne/data`
+     - Linux: `$XDG_DATA_HOME/mnemosyne/data` (defaulting to `~/.local/share/mnemosyne/data`)
+- **`HEATMAP_PATH`:** Stored inside writable `DATA_DIR/heatmap.png` and served via `/api/heatmap` (and `/static/heatmap.png`), avoiding `PermissionError` inside read-only app bundles.
 
 ---
 
