@@ -33,6 +33,8 @@ hiddenimports = [
     "plugins.base",
     "plugins.manager",
 ]
+if sys.platform.startswith("linux"):
+    hiddenimports.append("gi")
 
 win_icon = "static/icon.ico" if os.path.exists("static/icon.ico") else None
 mac_icon = "static/icon.icns" if os.path.exists("static/icon.icns") else None
