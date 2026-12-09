@@ -58,6 +58,11 @@ def parse_args():
         action="store_true",
         help="Open default web browser automatically upon server startup"
     )
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Launch native desktop window via pywebview (falls back to --open if unavailable)"
+    )
     return parser.parse_args()
 
 if __name__ == "__main__":
@@ -80,11 +85,37 @@ if __name__ == "__main__":
         else:
             print(f"[!] Warning: Port {desired_port} is already in use.")
 
+    if args.desktop:
+        try:
+            from desktop import launch_desktop
+            launch_desktop(
+                port=selected_port,
+                host=args.host if args.host != "0.0.0.0" else "127.0.0.1",
+                auto_port=not args.no_auto_port,
+            )
+            sys.exit(0)
+        except ImportError:
+            print("[!] Note: pywebview is not installed; falling back to browser mode (-o).")
+            args.open = True
+
     print("=" * 64)
     print("  Project Mnemosyne v2 - Personal Time Tracking Engine")
     print(f"  Bound to:      {args.host}:{selected_port}")
     print(f"  Local Access:  http://localhost:{selected_port}")
     print(f"  LAN/Tailscale: http://<HAL-IP>:{selected_port}")
+    if args.desktop:
+        try:
+            from desktop import launch_desktop
+            launch_desktop(
+                port=selected_port,
+                host=args.host if args.host != "0.0.0.0" else "127.0.0.1",
+                auto_port=not args.no_auto_port,
+            )
+            sys.exit(0)
+        except ImportError:
+            print("[!] Note: pywebview is not installed; falling back to browser mode (-o).")
+            args.open = True
+
     print("=" * 64)
 
     if args.open:

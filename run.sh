@@ -66,5 +66,10 @@ else
     PYTHON_BIN="python"
 fi
 
+if [ "$1" = "desktop" ]; then
+    shift
+    set -- --desktop "$@"
+fi
+
 $PYTHON_BIN run.py "$@"
 

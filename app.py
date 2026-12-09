@@ -31,14 +31,42 @@ from pydantic import BaseModel, Field
 
 from plugins.manager import PluginManager
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def get_bundle_dir() -> str:
+    """Return read-only bundled assets root (PyInstaller _MEIPASS or repo root)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_default_data_dir(bundle_dir: str) -> str:
+    """Resolve persistent writable user data directory across dev and frozen builds."""
+    env_dir = os.environ.get("MNEMOSYNE_DATA_DIR", "").strip()
+    if env_dir:
+        return os.path.abspath(env_dir)
+    if not getattr(sys, "frozen", False):
+        return os.path.join(bundle_dir, "data")
+    system = platform.system()
+    if system == "Windows":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+        return os.path.join(base, "Mnemosyne", "data")
+    if system == "Darwin":
+        return os.path.join(os.path.expanduser("~/Library/Application Support"), "Mnemosyne", "data")
+    xdg = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(xdg, "mnemosyne", "data")
+
+
+BASE_DIR = get_bundle_dir()
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DEFAULTS_DIR = os.path.join(BASE_DIR, "defaults")
-DATA_DIR = os.path.join(BASE_DIR, "data")
+DATA_DIR = get_default_data_dir(BASE_DIR)
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 CSV_PATH = os.path.join(DATA_DIR, "time_logs.csv")
-HEATMAP_PATH = os.path.join(STATIC_DIR, "heatmap.png")
+HEATMAP_PATH = os.path.join(DATA_DIR, "heatmap.png")
 TAGS_CUSTOM_FILE = os.path.join(DATA_DIR, "tags_custom.json")
 HEADLINES_FILE = os.path.join(DATA_DIR, "headlines.json")
 COURSE_TARGETS_FILE = os.path.join(DATA_DIR, "course_targets.json")
@@ -2299,6 +2327,16 @@ class GitSaverProxy:
 
 git_saver = GitSaverProxy()
 
+@app.get("/static/heatmap.png")
+def get_legacy_heatmap_static():
+    """Serve heatmap.png from writable DATA_DIR even when static/ is read-only."""
+    if not os.path.exists(HEATMAP_PATH) and not data_engine.df.empty:
+        heatmap_gen._generate_png()
+    if os.path.exists(HEATMAP_PATH):
+        return FileResponse(HEATMAP_PATH, media_type="image/png", headers={"Cache-Control": "no-cache, must-revalidate"})
+    return Response(content=heatmap_gen._generate_empty_png_bytes(), media_type="image/png")
+
+
 # Mount static folder
 os.makedirs(STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -3046,6 +3084,57 @@ def get_extended_stats_endpoint(
 
 RELEASES_METADATA = [
     {
+        "version": "2.7.0",
+        "codename": "Erato",
+        "sub_codename": "Nemo",
+        "date": "2026-12-10",
+        "title": "Zero-Terminal Desktop App & Public '27 Launch",
+        "summary": "Standalone zero-terminal desktop wrapper via pywebview and PyInstaller, persistent WebView localStorage, OS AppData storage isolation, and automated cross-platform GitHub Release builds.",
+        "icon": "🚀",
+        "muse_domain": "The Muse of Lyric Poetry, Clarity & Public Expression",
+        "highlights": [
+            "Zero-Terminal Native Desktop App (desktop.py + pywebview)",
+            "Frozen-app path resolution separating read-only bundle assets from OS AppData storage",
+            "Silent Windows launcher (run_silent.vbs) & --desktop flag in run.py / run.sh",
+            "PyInstaller --onedir spec (mnemosyne.spec) for fast cold starts",
+            "Automated Windows, macOS, and Linux GitHub Release builds (.github/workflows/release.yml)"
+        ]
+    },
+    {
+        "version": "2.6.0",
+        "codename": "Terpsichore",
+        "sub_codename": "Lyra",
+        "date": "2026-12-09",
+        "title": "Custom Categories, Sample Data Reset & Day-1 Resilience",
+        "summary": "User-defined editable categories with dynamic heatmap integration, Clean Slate sample data reset with automatic backups, CSV backup import, zero-state UI resilience, and in-app diagnostics.",
+        "icon": "🎨",
+        "muse_domain": "The Muse of Dance, Rhythm & Adaptive Form",
+        "highlights": [
+            "Custom & Editable Categories (POST/DELETE /api/categories) with dynamic HeatmapGenerator support",
+            "Clean Slate Sample Data Reset banner & POST /api/data/reset with pre-reset backups",
+            "CSV Backup Import (POST /api/import/backup) with 6-column schema validation",
+            "Zero-State / Day-1 Resilience across analytics, heatmaps, and plugins",
+            "In-App System Diagnostics (GET /api/system/diagnostics) & copyable report"
+        ]
+    },
+    {
+        "version": "2.5.0",
+        "codename": "Euterpe",
+        "sub_codename": "Altair",
+        "date": "2026-12-08",
+        "title": "Nemo UI, 3-Zone Split-Dock & Modular Plugin System",
+        "summary": "Rebranded UI as Nemo · Project Mnemosyne, added the 3-Zone Split-Dock workspace, VS Code-style Command Palette (Ctrl+K), consolidated 7-Plugin architecture including Academic Hub, and de-personalized sample defaults.",
+        "icon": "🧩",
+        "muse_domain": "The Muse of Harmony, Modular Composition & Flow",
+        "highlights": [
+            "Modular 7-Plugin System (academic_hub, timetable_sync, calendar_horizons, circadian_sleep, tag_macros, obsidian_sync, gdrive_backup)",
+            "3-Zone Split-Dock Workspace (dock.js) with collapsible sidebars & drag-and-drop panes",
+            "Command Palette (palette.js, Ctrl+K) for instant navigation, themes, and plugin actions",
+            "Unified Academic Hub plugin combining course targets, pacing, and timetable tools",
+            "De-personalized sample templates and Nemo UI branding"
+        ]
+    },
+    {
         "version": "2.4",
         "codename": "Calliope",
         "sub_codename": "Vega",
@@ -3137,9 +3226,10 @@ RELEASES_METADATA = [
 
 @app.get("/api/system/releases")
 def get_releases_endpoint():
+    latest = RELEASES_METADATA[0]
     return {
-        "current_version": "2.4",
-        "current_codename": "Calliope",
-        "current_sub_codename": "Vega",
+        "current_version": APP_VERSION,
+        "current_codename": latest["codename"],
+        "current_sub_codename": latest["sub_codename"],
         "releases": RELEASES_METADATA
     }

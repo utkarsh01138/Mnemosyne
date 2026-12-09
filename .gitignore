@@ -30,3 +30,5 @@ backups/
 *.zip
 docs/screenshots/
 
+build/
+dist/
